@@ -1,5 +1,7 @@
 # clip_creator
 
+[![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-support-FFDD00?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/drak42)
+
 Turns a folder of long videos into a short clip for YouTube or WhatsApp, with titles, music and effects.
 Your original videos are only read, never changed.
 
@@ -119,6 +121,10 @@ The [user guide](docs/user-guide.md) has step-by-step instructions and explains 
     .venv/bin/python tests/test_app.py
 
 The same tests run on Linux, Windows and macOS each time changes are pushed.
+
+## Support
+
+clip_creator is free and open source. If you like it, you can [buy me a coffee](https://buymeacoffee.com/drak42) ☕. Bug reports and ideas are just as welcome: [open an issue](https://github.com/drak42/clip_creator/issues).
 
 ## Licence
 
