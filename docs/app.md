@@ -1,0 +1,55 @@
+# The app
+
+The app is `clip_creator` in a window. It does the same jobs as [the menu](menu.md), with buttons and boxes instead of questions.
+
+## Start it
+
+| System | How |
+|---|---|
+| **macOS** | double-click `app.command`. A terminal window opens too: leave it open while you use the app |
+| **Windows** | double-click `app.bat` |
+| **Linux** | run `./app.command` in a terminal |
+
+You need Python 3.10 or newer, and FFmpeg (see the [README](../README.md)). Some Pythons come without Tk, which the app uses. If so, it tells you what to install.
+
+**The first time, press Set up.** It installs the other parts, including the one that finds particular things such as RC cars. The app also offers this when a job needs it.
+
+## Choose the moments yourself
+
+**On the first tab, 1. Pick moments:**
+
+1. Choose the folder your videos are in.
+2. If you like, say which videos to use, and what to star, such as `rc cars`.
+3. Press **Look through the videos**. A page opens in your browser.
+4. Click the moments you want, set the words, music and effects, and press **Save plan**.
+
+**On the second tab, 2. Build a clip:**
+
+1. Your newest plan is at the top of the list. If you saved it somewhere other than Downloads, press **Choose another plan**.
+2. Press **Quick draft** to check it, then **Build the clip**. Each one opens when it is ready.
+
+## Have clips made for you
+
+**On the Watch folder tab:**
+
+1. Choose a folder, or type the name of a new one.
+2. Set what you want: what clips are about, length, words, music, look and effects.
+3. Press one of these:
+
+| Button | What it does |
+|---|---|
+| **Start watching** | makes a clip whenever you copy videos in, until you press **Stop** |
+| **Make a clip now** | uses the new videos already there, then stops |
+| **Do every video again** | the same, including videos already used. Good for trying other settings |
+| **Save settings** | only saves. The other three save as well |
+| **Open clips** | shows the finished clips |
+
+The settings are kept in `clip.txt` in that folder, so each watch folder has its own.
+
+## Good to know
+
+- **Progress** is shown at the bottom, along with the reason if something doesn't work.
+- **One job runs at a time.** Press **Stop** to end it.
+- **Closing the app** stops what it is doing. It asks first.
+- The [user guide](user-guide.md) explains every setting.
+- To change how long the watch folder waits for copying to finish, use `--wait` with the [watch command](user-guide.md#watch-make-clips-automatically).

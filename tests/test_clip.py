@@ -1,5 +1,5 @@
 """Run with: python3 tests/test_clip.py   (makes tiny test videos; needs FFmpeg and Pillow)"""
-import json, re, shutil, sys, tempfile, threading, time, unittest
+import contextlib, io, json, re, shutil, sys, tempfile, threading, time, unittest
 from pathlib import Path
 from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -155,6 +155,22 @@ class Clip(unittest.TestCase):
         # tall.mp4 has black bars each side; zooming in makes them narrower
         bar = lambda im: next(x for x in range(480) if sum(im.getpixel((x, 270))) > 60)
         self.assertGreater(bar(self.picture(v, .6)), bar(self.picture(v, 1.9)) + 5)
+
+    def test_guide_covers_everything(self):
+        guide = (Path(clip.__file__).parent / 'docs' / 'user-guide.md').read_text(encoding='utf-8')
+        for cmd in ('scan', 'make', 'watch'):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out), self.assertRaises(SystemExit):
+                clip.main([cmd, '--help'])
+            part = guide.split(f'## {cmd}: ')[1].split('\n## ')[0]
+            real = set(re.findall(r'--[a-z]+', out.getvalue())) - {'--help'}
+            self.assertEqual(real, set(re.findall(r'^\| `(--[a-z]+)', part, re.M)), cmd)
+        part = guide.split('## All the settings')[1].split('\n## ')[0]
+        self.assertEqual({*clip.DEFAULTS, *clip.WATCH}, set(re.findall(r'^\| `([a-z ]+)`', part, re.M)))
+        for word in (*clip.LOOKS, *clip.CHANGES, 'mix', *clip.EFFECTS, *clip.TUNES):
+            self.assertIn(f'`{word}`', part)
+        heads = {re.sub(r'[^a-z0-9 -]', '', h.lower()).replace(' ', '-') for h in re.findall(r'^#+ (.+)$', guide, re.M)}
+        self.assertEqual(set(re.findall(r'\]\(#([^)]+)\)', guide)) - heads, set())      # no broken links
 
     def test_running_order(self):
         names = ['GP013885.MP4', 'b.mp4', 'GOPR3885.MP4', 'GX020007.MP4', 'GP103885.MP4', 'a.mp4', 'GX010007.MP4']

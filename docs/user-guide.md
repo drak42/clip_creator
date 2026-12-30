@@ -1,6 +1,180 @@
 # User guide
 
-Start with the [README](../README.md) for setting up and making your first clip. This page covers the details.
+**Don't want to type commands?** Use [the app](app.md), which has buttons and boxes, or [the menu](menu.md), which asks questions in a terminal.
+
+This guide explains every command, switch and setting. Start with the [README](../README.md) for setting up.
+
+- [The app](app.md) and [the menu](menu.md): the easy ways
+- [How to use it](#how-to-use-it): start here to type the commands yourself
+- [The three commands](#the-three-commands)
+- [scan](#scan-find-the-moments), [make](#make-build-a-clip), [watch](#watch-make-clips-automatically)
+- [All the settings](#all-the-settings)
+- [Common jobs](#common-jobs)
+- More about: [the watch folder](#watch-folder), [effects](#effects), [sound and music](#sound-and-music), [wording](#wording), [plans](#the-plan-line-by-line)
+- [If something goes wrong](#if-something-goes-wrong)
+
+## How to use it
+
+First do the set-up in the [README](../README.md). You only do that once. Then open a terminal and go to the `clip_creator` folder:
+
+    cd /path/to/clip_creator
+
+There are two ways to make a clip. On Windows, type `.venv\Scripts\python` wherever you see `.venv/bin/python`.
+
+### Way 1: choose the moments yourself
+
+1. **Scan your videos.** Put the folder your videos are in where this says `/path/to/videos`:
+
+       .venv/bin/python clip.py scan "/path/to/videos"
+
+2. **Open the page it made,** `work/pick.html`, in your browser.
+3. **Click the pictures you want.** On the right, set the order, length, words, music and effects.
+4. **Press Save plan.** Your browser saves `plan.txt`, usually in Downloads.
+5. **Check it with a quick draft,** then build the real one:
+
+       .venv/bin/python clip.py make ~/Downloads/plan.txt --draft
+       .venv/bin/python clip.py make ~/Downloads/plan.txt
+
+6. **Find your clip** next to the plan. This one is `plan-youtube.mp4`.
+
+### Way 2: let it choose, with a watch folder
+
+The watch folder is **any folder you choose**. There is no switch for it and none is set up for you: it is the folder you type after `watch`. If it doesn't exist, it is made for you.
+
+1. **Start watching.** This uses a folder called `ClipDrop` in Movies:
+
+       .venv/bin/python clip.py watch ~/Movies/ClipDrop --focus "rc cars"
+
+   To use `--focus`, first run `.venv/bin/pip install -r requirements-focus.txt` once. Or leave `--focus` out to get the liveliest moments.
+
+2. **Open `clip.txt`** in that folder and say what you want: length, titles, music, effects. Save it.
+3. **Copy videos into the folder.** Wait for the terminal to say `Finished`.
+4. **Find your clip** in the `clips` folder inside the watch folder.
+5. **Press Ctrl+C** in the terminal to stop.
+
+Type the same folder next time to carry on with it. For a second watch folder with different settings, type a different folder. Each has its own `clip.txt`.
+
+## The three commands
+
+| Command | Use it to |
+|---|---|
+| `scan` | look through your videos and make a page where you pick moments |
+| `make` | build a clip from the plan that page saves |
+| `watch` | have clips made for you from any videos put in a folder |
+
+For a clip you choose yourself, use `scan`, then `make`. To leave it all to the script, use `watch`.
+
+Run them from the `clip_creator` folder. They all start the same way:
+
+| Linux and macOS | Windows |
+|---|---|
+| `.venv/bin/python clip.py ...` | `.venv\Scripts\python clip.py ...` |
+
+The examples below show the Linux and macOS form.
+
+- **Switches** start with `--` and change what a command does. Leave them all out to get the usual behaviour.
+- **Put quotes** around anything with a space in it, such as `"GoPro Footage"` or `"rc cars"`.
+- **Put the folder or plan first**, then the switches.
+- **For a reminder**, add `--help`, as in `clip.py scan --help`.
+
+## scan: find the moments
+
+    .venv/bin/python clip.py scan FOLDER [switches]
+
+It looks in the folder, and any folders inside it, then makes `pick.html`. Open that page in your browser.
+
+| Switch | Usually | What it does |
+|---|---|---|
+| `--focus "rc cars"` | off | stars the moments that best match these words, instead of the liveliest ones. Separate different things with commas. See [Focus](#focus) |
+| `--only NAME NAME` | all videos | uses only videos with one of these in the file name. `--only 3885 3886` finds `GOPR3885.MP4` and `GP013886.MP4` |
+| `--every 3` | 6 | seconds between pictures. Lower finds shorter moments but takes longer. The lowest is 0.5 |
+| `--suggest 40` | 20 | how many moments to star. 0 means none |
+| `--music FOLDER` | the `music` folder next to `clip.py` | lists the songs in this folder on the page as well |
+| `--out FOLDER` | `work` | where to put the page and its pictures. Use a different one to keep an earlier page |
+| `--jobs 2` | 4 | how many pictures to take at once. Lower it if the computer slows down |
+
+## make: build a clip
+
+    .venv/bin/python clip.py make PLAN [switches]
+
+The plan is the file the page saves, usually `plan.txt` in your Downloads folder.
+
+| Switch | Usually | What it does |
+|---|---|---|
+| `--draft` | off | makes a small, rough version quickly so you can check it. It ignores `for`, and its name ends in `-draft` |
+| `--out FOLDER` | next to the plan | where to save the clip |
+
+Clips are named after the plan: `plan.txt` makes `plan-youtube.mp4`. If that name is taken, the next is `plan-youtube-2.mp4`. Nothing is overwritten.
+
+## watch: make clips automatically
+
+    .venv/bin/python clip.py watch FOLDER [switches]
+
+`FOLDER` is your watch folder. It can be any folder, and is made if it doesn't exist. The command keeps running until you press Ctrl+C. What it makes is set in `clip.txt`, inside the folder. See [Watch folder](#watch-folder).
+
+| Switch | Usually | What it does |
+|---|---|---|
+| `--focus "horses"` | none | what clips should be about. This is only used when `clip.txt` is first made. After that, change `focus` in `clip.txt` |
+| `--once` | off | makes clips from what is there now, then stops. It doesn't wait, so make sure copying has finished |
+| `--redo` | off | makes clips again from every video in the folder, including ones already used |
+| `--wait 60` | 30 | seconds a video must stay unchanged before it is used. Raise it if copying often pauses |
+
+## All the settings
+
+These go in a plan or in a watch folder's `clip.txt`, one to a line, such as `look: film`. Leave out any you don't need.
+
+| Setting | Choices | If left out |
+|---|---|---|
+| `title` | any words | no title |
+| `subtitle` | any words. Needs a title | none |
+| `end` | any words | no end title |
+| `music` | `auto`, `calm`, `driving`, `none`, or the path to a file | `auto` |
+| `music start` | a time, such as `0:45`. For your own music only | the beginning |
+| `sound` | camera sound, 0 to 100 | 0 |
+| `look` | `vivid`, `plain`, `film`, `warm`, `cool`, `vintage`, `black and white` | `vivid` |
+| `transition` | `cut`, `fade`, `black`, `white`, `wipe`, `slide`, `circle`, `mix` | `cut` |
+| `effect` | `none`, `zoom`, `slow`, `fast`, `slow zoom` | `none` |
+| `for` | `youtube`, `whatsapp`, or both | `youtube` |
+
+Only in a plan:
+
+| Setting | Choices | If left out |
+|---|---|---|
+| `folder` | where the videos are | the folder the plan is in |
+
+Only in `clip.txt`:
+
+| Setting | Choices | If left out |
+|---|---|---|
+| `focus` | what to look for, such as `rc cars` or `person, dog` | the liveliest moments |
+| `length` | seconds, up to 1800 | 60 |
+| `moment` | seconds for each moment, at least 1 | 4 |
+| `clips` | `one` from all the videos added together, or `each` | `one` |
+
+## Common jobs
+
+**Pick moments from one day's videos, with RC cars starred**
+
+    .venv/bin/python clip.py scan "/path/to/GoPro Footage" --only 3885 --focus "rc cars"
+
+**Look more closely for short moments**
+
+    .venv/bin/python clip.py scan "/path/to/GoPro Footage" --every 2 --suggest 40
+
+**Check a clip, then make the real one**
+
+    .venv/bin/python clip.py make ~/Downloads/plan.txt --draft
+    .venv/bin/python clip.py make ~/Downloads/plan.txt --out ~/Movies
+
+**Make a WhatsApp version of the same clip:** change `for` in the plan to `whatsapp`, and run `make` again.
+
+**Turn a folder of videos into a clip now, without leaving anything running**
+
+    .venv/bin/python clip.py watch ~/Movies/ClipDrop --once
+
+**Try different settings on the same videos:** change `clip.txt`, then:
+
+    .venv/bin/python clip.py watch ~/Movies/ClipDrop --once --redo
 
 ## Watch folder
 
@@ -8,16 +182,9 @@ Start with the [README](../README.md) for setting up and making your first clip.
 
 Leave it running and copy videos in. It waits until a video has stopped changing for 30 seconds, so it won't start on a half-copied one. Press Ctrl+C to stop it. It only works while it is running.
 
-What it makes is set by `clip.txt` in the folder:
+What it makes is set by `clip.txt` in the folder, which is made for you with notes on each setting. [All the settings](#all-the-settings) lists them. You can change it at any time.
 
-| Setting | What it does |
-|---|---|
-| `focus` | what to look for, such as `rc cars` or `person, dog`. Empty picks the liveliest moments |
-| `length` | how long the clip should be, in seconds. It is shorter if there aren't enough good moments |
-| `moment` | how long each moment lasts, in seconds |
-| `clips` | `one` makes a single clip from the videos you add together, `each` makes one for every video |
-
-The titles, `music`, `sound`, `look`, `transition`, `effect` and `for` work as they do in a plan.
+A clip is shorter than `length` if there aren't enough good moments.
 
 Inside the folder's `clips` folder you'll find:
 
@@ -152,18 +319,6 @@ Lines that start with `#` are ignored. If `folder` or `music` isn't a full path,
 - Start a second or two before the action.
 - Use `--draft` until the cuts are right. It is much faster.
 - Before you share a clip, look for faces, house numbers and number plates.
-
-## Scan options
-
-| Option | What it does |
-|---|---|
-| `--only NAME NAME` | only videos with one of these in the name |
-| `--focus "rc cars"` | star the moments that show this |
-| `--music FOLDER` | a folder of your own music to list on the page |
-| `--every 3` | seconds between pictures (normally 6) |
-| `--suggest 40` | how many moments to star (normally 20) |
-| `--out FOLDER` | where the page goes (normally `work`) |
-| `--jobs 2` | pictures taken at once (normally 4); lower it if the computer slows down |
 
 ## If something goes wrong
 
