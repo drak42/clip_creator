@@ -17,6 +17,8 @@ First install FFmpeg (see [Set up](#set-up)). Then pick whichever suits you. The
 
 The app and the menu can do the rest of the set-up for you.
 
+![The app](docs/media/app-watch.png)
+
 ![The menu](docs/media/menu.png)
 
 Guides: [the app](docs/app.md), [the menu](docs/menu.md), [commands and settings](docs/user-guide.md).

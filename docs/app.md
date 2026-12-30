@@ -2,6 +2,8 @@
 
 The app is `clip_creator` in a window. It does the same jobs as [the menu](menu.md), with buttons and boxes instead of questions.
 
+The pictures here are from Windows. It looks a little different on macOS and Linux.
+
 ## Start it
 
 | System | How |
@@ -18,6 +20,8 @@ You need Python 3.10 or newer, and FFmpeg (see the [README](../README.md)). Some
 
 **On the first tab, 1. Pick moments:**
 
+![The first tab](media/app-pick.png)
+
 1. Choose the folder your videos are in.
 2. If you like, say which videos to use, and what to star, such as `rc cars`.
 3. Press **Look through the videos**. A page opens in your browser.
@@ -25,12 +29,16 @@ You need Python 3.10 or newer, and FFmpeg (see the [README](../README.md)). Some
 
 **On the second tab, 2. Build a clip:**
 
+![The second tab](media/app-build.png)
+
 1. Your newest plan is at the top of the list. If you saved it somewhere other than Downloads, press **Choose another plan**.
 2. Press **Quick draft** to check it, then **Build the clip**. Each one opens when it is ready.
 
 ## Have clips made for you
 
 **On the Watch folder tab:**
+
+![The watch folder tab](media/app-watch.png)
 
 1. Choose a folder, or type the name of a new one.
 2. Set what you want: what clips are about, length, words, music, look and effects.
