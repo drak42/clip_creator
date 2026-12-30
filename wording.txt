@@ -1,0 +1,39 @@
+# Ready-made wording for the picking page.
+# To add your own, make a file called my-wording.txt next to this one, laid out the same way.
+
+[title]
+RC crawling day
+RC adventure
+Out on the trail
+Trail run
+Bash session
+Race day
+Test run
+Build update
+
+[subtitle]
+Bush tracks and river rocks
+A day out with friends
+Mud, rocks and water
+First run
+Best bits
+Filmed on a GoPro
+
+[end]
+Thanks for watching
+See you on the next one
+Until next time
+Like and subscribe
+More soon
+
+[caption]
+Rollover!
+Nice line
+River crossing
+Steep climb
+So close
+Made it!
+Stuck again
+Splash!
+Full throttle
+Slow motion

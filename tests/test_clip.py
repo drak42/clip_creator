@@ -40,6 +40,66 @@ class Clip(unittest.TestCase):
         with self.assertRaises(SystemExit):
             clip.main(['make', self.plan('tall.mp4 | 4 | 3')])
 
+    def test_wording(self):
+        s, c = clip.read_plan(self.plan('title: this | that\ntall.mp4 | 0 | 1 | | Up | over: 100%\ntall.mp4 | 0 | 1 | slow | Hi\ntall.mp4 | 0 | 1'))
+        self.assertEqual(s['title'], 'this | that')
+        self.assertEqual([(x['caption'], x['speed']) for x in c], [('Up | over: 100%', 1), ('Hi', .5), ('', 1)])
+        d = self.d / 'words'
+        d.mkdir()
+        (d / 'wording.txt').write_text('[title]\nA\nB\n[caption]\nC\n', encoding='utf-8')
+        (d / 'my-wording.txt').write_text('# mine\n[Title]\nMine é\nA\n', encoding='utf-8')
+        self.assertEqual(clip.wording(d), {'title': ['Mine é', 'A', 'B'], 'subtitle': [], 'end': [], 'caption': ['C']})
+        (d / 'my-wording.txt').write_text('no heading\n', encoding='utf-8')
+        self.assertRaises(clip.Problem, clip.wording, d)
+        self.assertTrue(all(clip.wording(Path(clip.__file__).parent).values()))
+
+    def test_caption_shows_only_on_its_moment(self):
+        from PIL import Image, ImageChops
+        body = 'music: none\nlook: plain\ntall.mp4 | 0 | 1\ntall.mp4 | 1 | 2{}\ntall.mp4 | 3 | 1\n'
+        for n, cap in (('without', ''), ('with', ' | | Hello')):
+            clip.main(['make', self.plan(body.format(cap), n + '.txt'), '--out', str(self.d / 'cap'), '--draft'])
+        shows = []
+        for t in (.6, 2, 3.4):
+            pics = []
+            for n in ('without', 'with'):
+                out = self.d / 'cap' / f'{n}{t}.png'
+                clip.run([clip.tool('ffmpeg'), '-v', 'error', '-ss', t, '-i', self.d / 'cap' / f'{n}-draft.mp4', '-frames:v', '1', out])
+                pics.append(Image.open(out).convert('L').crop((40, 30, 200, 90)))      # top left, where captions go
+            shows.append(ImageChops.difference(*pics).getextrema()[1] > 100)
+        self.assertEqual(shows, [False, True, False])
+
+    def test_music(self):
+        from array import array
+        import wave
+        d = self.d / 'songs'
+        (d / 'album').mkdir(parents=True)
+        # a "song" with one quiet second, then two loud ones
+        with wave.open(str(d / 'album' / 'Mine é.wav'), 'wb') as w:
+            w.setnchannels(1), w.setsampwidth(2), w.setframerate(8000)
+            w.writeframes(array('h', [0] * 8000 + [9000 * (1 if i // 10 % 2 else -1) for i in range(16000)]).tobytes())
+        (d / 'notes.txt').write_text('x')
+        self.assertEqual([m['name'] for m in clip.songs([d, self.d / 'nowhere'])], ['Mine é'])
+
+        def loud(name, at):
+            raw = self.d / 'mus' / f'{name}.wav'
+            clip.run([clip.tool('ffmpeg'), '-v', 'error', '-y', '-ss', at, '-t', '0.3', '-i', self.d / 'mus' / f'{name}-draft.mp4', '-ac', '1', raw])
+            with wave.open(str(raw)) as w:
+                return max(map(abs, array('h', w.readframes(w.getnframes())))) > 1000
+        song = str(d / 'album' / 'Mine é.wav')
+        for name, start in (('begin', '0'), ('later', '0:01')):
+            clip.main(['make', self.plan(f'music: "{song}"\nmusic start: {start}\ntall.mp4 | 0 | 5\n', name + '.txt'), '--out', str(self.d / 'mus'), '--draft'])
+        self.assertEqual([loud('begin', .4), loud('later', .4), loud('begin', 1.5)], [False, True, True])
+        for bad in (f'music: {song}\nmusic start: 0:09', f'music: {song}\nmusic start: soon', 'music: gone.mp3', 'music: tall.mp4'):
+            with self.assertRaises(clip.Problem, msg=bad):
+                clip.read_plan(self.plan(bad + '\ntall.mp4 | 0 | 1'))
+        self.assertEqual(clip.read_plan(self.plan('music: Calm\ntall.mp4 | 0 | 1'))[0]['music'], 'calm')
+        made = set()
+        for style in clip.TUNES:
+            clip.tune(self.d / 't.wav', 5.5, style)
+            made.add((self.d / 't.wav').read_bytes())
+            self.assertEqual(wave.open(str(self.d / 't.wav')).getnframes(), 5.5 * 44100)
+        self.assertEqual(len(made), len(clip.TUNES))
+
     def test_make(self):
         out = self.d / 'out'
         p = self.plan("title: It's 100%: a [test], \"yes\"\nsubtitle: one\nend: bye\nsound: 40\nfor: youtube whatsapp\n"

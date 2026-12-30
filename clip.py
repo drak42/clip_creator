@@ -6,7 +6,7 @@
 
 Your original videos are only ever read, never changed.
 """
-import argparse, array, json, math, os, re, shutil, subprocess, sys, tempfile, wave
+import argparse, array, json, math, random, re, shutil, subprocess, sys, tempfile, wave
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -16,7 +16,9 @@ FONTS = ['/System/Library/Fonts/Supplemental/Arial Bold.ttf', r'C:\Windows\Fonts
          '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf', '/usr/share/fonts/dejavu-sans-fonts/DejaVuSans-Bold.ttf',
          '/usr/share/fonts/TTF/DejaVuSans-Bold.ttf', '/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf',
          '/usr/share/fonts/liberation-sans/LiberationSans-Bold.ttf']
-DEFAULTS = {'folder': '.', 'title': '', 'subtitle': '', 'end': '', 'music': 'auto', 'sound': '0', 'look': 'vivid', 'for': 'youtube'}
+SOUND = {'.mp3', '.m4a', '.aac', '.wav', '.flac', '.ogg', '.opus', '.aif', '.aiff', '.wma'}
+TUNES = {'auto': 'Upbeat', 'calm': 'Calm', 'driving': 'Driving'}      # made by this script
+DEFAULTS = {'folder': '.', 'title': '', 'subtitle': '', 'end': '', 'music': 'auto', 'music start': '0', 'sound': '0', 'look': 'vivid', 'for': 'youtube'}
 
 
 class Problem(Exception):
@@ -124,6 +126,12 @@ def scan(a):
     if not folder.is_dir():
         raise Problem(f'Folder not found: {folder}')
     pillow()
+    words = wording(Path(__file__).resolve().parent)
+    mine = [Path(__file__).resolve().parent / 'music']
+    if a.music:
+        mine.insert(0, Path(a.music).expanduser().resolve())
+        if not mine[0].is_dir():
+            raise Problem(f'Music folder not found: {mine[0]}')
     files = sorted(p for p in folder.rglob('*') if p.suffix.lower() in VIDEO and not p.name.startswith('.'))
     if a.only:
         files = [p for p in files if any(o.lower() in p.name.lower() for o in a.only)]
@@ -167,10 +175,43 @@ def scan(a):
     for d in data:
         for s in d['shots']:
             s['star'] = s['score'] >= cut and s['score'] > 0
-    blob = json.dumps({'folder': str(folder), 'videos': data}).replace('<', '\\u003c')
+    music = [{'name': label, 'path': key, 'url': f'tunes/{key}.wav'} for key, label in TUNES.items()]
+    (out / 'tunes').mkdir(exist_ok=True)
+    for key in TUNES:
+        if not (out / 'tunes' / f'{key}.wav').is_file():
+            tune(out / 'tunes' / f'{key}.wav', 12, key)
+    blob = json.dumps({'folder': str(folder), 'videos': data, 'wording': words,
+                       'tunes': music, 'songs': songs(mine)}).replace('<', '\\u003c')
     page = (Path(__file__).resolve().parent / 'pick.html').read_text(encoding='utf-8')
     (out / 'pick.html').write_text(page.replace('/*DATA*/null', blob), encoding='utf-8')
     print(f'\nOpen this page and click the moments you want:\n  {out / "pick.html"}')
+
+
+def songs(folders):
+    found = []
+    for d in folders:
+        found += sorted(p for p in Path(d).rglob('*') if p.suffix.lower() in SOUND and not p.name.startswith('.') and p.is_file())
+    return [{'name': p.stem, 'path': str(p), 'url': p.as_uri()} for p in dict.fromkeys(found)][:500]
+
+
+def wording(folder):
+    """Ready-made wording, with the person's own list first if they have made one."""
+    out = {'title': [], 'subtitle': [], 'end': [], 'caption': []}
+    for name in ('my-wording.txt', 'wording.txt'):
+        f, part = Path(folder) / name, None
+        if not f.is_file():
+            continue
+        for n, line in enumerate(f.read_text(encoding='utf-8-sig').splitlines(), 1):
+            line = line.strip()
+            if not line or line.startswith('#'):
+                continue
+            if line.startswith('[') and line.endswith(']') and line[1:-1].strip().lower() in out:
+                part = line[1:-1].strip().lower()
+            elif part is None:
+                raise Problem(f'{name}, line {n}: put a heading first: [title], [subtitle], [end] or [caption]')
+            elif line not in out[part]:
+                out[part].append(line)
+    return out
 
 
 # ---------------------------------------------------------------- plan
@@ -184,20 +225,21 @@ def read_plan(path):
         line = line.strip()
         if not line or line.startswith('#'):
             continue
-        if '|' in line:
+        k, colon, v = line.partition(':')
+        if '|' in line and k.strip().lower() not in s:
             p = [x.strip() for x in line.split('|')]
             try:
-                clip = {'file': p[0], 'start': seconds(p[1]), 'length': seconds(p[2]), 'speed': 1.0}
+                clip = {'file': p[0], 'start': seconds(p[1]), 'length': seconds(p[2]), 'speed': 1.0,
+                        'caption': '|'.join(line.split('|')[4:]).strip()}
                 if len(p) > 3 and p[3]:
                     clip['speed'] = {'slow': 0.5, 'fast': 2.0}.get(p[3].lower()) or float(p[3].lower().rstrip('x'))
                 if not p[0] or clip['length'] < 0.5 or not 0.25 <= clip['speed'] <= 8:
                     raise ValueError
             except (ValueError, IndexError):
                 raise Problem(f'Line {n} of the plan is not right: {line}\n'
-                              'It should look like: video.mp4 | 2:15 | 5   (then, if you like, | slow or | fast)')
+                              'It should look like: video.mp4 | 2:15 | 5   (then, if you like, | slow or | fast, and | a caption)')
             clips.append(clip)
             continue
-        k, colon, v = line.partition(':')
         if not colon or k.strip().lower() not in s:
             raise Problem(f'Line {n} of the plan is not understood: {line}')
         s[k.strip().lower()] = v.strip()
@@ -219,40 +261,52 @@ def read_plan(path):
         c['path'] = base / c['file']
         if not c['path'].is_file():
             raise Problem(f'Video not found: {c["path"]}')
-    if s['music'] not in ('auto', 'none'):
+    try:
+        s['music start'] = seconds(s['music start'] or '0')
+    except ValueError:
+        raise Problem('music start must be a time, such as 0:45')
+    s['music'] = s['music'].strip('"\'') or 'none'           # copied paths often come with quote marks
+    if s['music'].lower() in (*TUNES, 'none'):
+        s['music'], s['music start'] = s['music'].lower(), 0
+    else:
         s['music'] = (path.parent / Path(s['music']).expanduser()).resolve()
         if not s['music'].is_file():
             raise Problem(f'Music not found: {s["music"]}')
+        d = json.loads(run([tool('ffprobe'), '-v', 'error', '-show_entries', 'format=duration:stream=codec_type', '-of', 'json', s['music']]))
+        if not any(x['codec_type'] == 'audio' for x in d.get('streams', [])):
+            raise Problem(f'There is no sound in {s["music"]}')
+        if s['music start'] >= float(d.get('format', {}).get('duration', 1e9)):
+            raise Problem('music start is after the end of the music.')
     return s, clips
 
 
 # ---------------------------------------------------------------- titles and music
 
-def card(path, big, small='', middle=False):
+def card(path, big, small='', middle=False, caption=False):
     Image, ImageDraw, ImageFont, *_ = pillow()
     name = next((f for f in FONTS if Path(f).is_file()), None)
     font = lambda n: ImageFont.truetype(name, n) if name else ImageFont.load_default(n)
     im = Image.new('RGBA', (1920, 1080))
     d = ImageDraw.Draw(im)
-    size = 84
+    size = 58 if caption else 84
     while size > 30 and d.textlength(big, font(size)) > 1600:
         size -= 4
     sub = 42
     while sub > 20 and d.textlength(small, font(sub)) > 1600:
         sub -= 2
     w = max(d.textlength(big, font(size)), d.textlength(small, font(sub)) if small else 0)
-    h = 190 if small else 140
+    h = 100 if caption else 190 if small else 140
     x = (1920 - w) / 2 if middle else 140
-    y = (1080 - h) / 2 if middle else 1000 - h
+    y = (1080 - h) / 2 if middle else 70 if caption else 1000 - h      # captions sit at the top, clear of the title
     d.rounded_rectangle((x - 50, y, x + w + 50, y + h), 22, (12, 18, 24, 205))
-    d.rectangle((x - 50, y + 24, x - 40, y + h - 24), (255, 112, 32, 255))
-    d.text((x, y + 70), big, (255, 255, 255), font(size), 'lm')
+    d.rectangle((x - 50, y + (18 if caption else 24), x - 40, y + h - (18 if caption else 24)), (255, 112, 32, 255))
+    d.text((x, y + (50 if caption else 70)), big, (255, 255, 255), font(size), 'lm')
     if small:
         d.text((x, y + 145), small, (205, 211, 219), font(sub), 'lm')
     im.save(path)
 
 
-def tune(path, length):
+def tune(path, length, style='auto'):
     """Write a simple tune made here from sine waves, so nobody else holds rights in it."""
     sr = 44100
     total = int(sr * length)
@@ -275,14 +329,36 @@ def tune(path, length):
             x = i / sr
             mix[s + i] += .42 * math.exp(-22 * x) * math.sin(2 * math.pi * (48 * x + 3.2 * (1 - math.exp(-30 * x))))
 
-    chords = [(220, 261.6, 329.6), (174.6, 220, 261.6), (261.6, 329.6, 392), (196, 246.9, 293.7)]
-    for k in range(int(length * 2)):                    # 120 beats a minute, so cuts on whole seconds land on a beat
-        c, t = chords[(k // 4) % 4], k * .5
-        add(t, c[0] / 2, .5, .28)
-        if k >= 8:
+    def tick(at):
+        s = int(at * sr)
+        for i in range(min(int(.04 * sr), total - s)):
+            mix[s + i] += .07 * math.exp(-i / 350) * (rng.random() * 2 - 1)
+
+    rng = random.Random(1)
+    major = [(220, 261.6, 329.6), (174.6, 220, 261.6), (261.6, 329.6, 392), (196, 246.9, 293.7)]
+    minor = [(164.8, 196, 246.9), (164.8, 196, 246.9), (130.8, 164.8, 196), (146.8, 185, 220)]
+    for k in range(math.ceil(length * 2)):              # 120 beats a minute, so cuts on whole seconds land on a beat
+        t = k * .5
+        c = (minor if style == 'driving' else major)[(k // 4) % 4]
+        if style == 'calm':
+            if k % 4 == 0:
+                for f in c:
+                    add(t, f, 2.4, .13)
+            add(t, c[(0, 2, 1, 2)[k % 4]] * 2, 1.2, .12)
+        elif style == 'driving':
             thump(t)
-        for j in range(2):
-            add(t + j * .25, c[(k + j) % 3] * (4 if k // 16 % 2 and j else 2), .4, .12)
+            tick(t + .25)
+            for j in range(2):
+                add(t + j * .25, c[0] / 2, .25, .34)
+            if k >= 8:
+                add(t, c[(k * 2) % 3] * 2, .3, .13)
+                add(t + .25, c[(k * 2 + 1) % 3] * 2, .3, .10)
+        else:
+            add(t, c[0] / 2, .5, .28)
+            if k >= 8:
+                thump(t)
+            for j in range(2):
+                add(t + j * .25, c[(k + j) % 3] * (4 if k // 16 % 2 and j else 2), .4, .12)
     top = max(1e-6, max(abs(v) for v in mix))
     pcm = array.array('h', (int(v / top * 26000) for v in mix))
     if sys.byteorder == 'big':
@@ -340,13 +416,20 @@ def make(a):
         last, k = 'cut', n
         cards = []
         if s['title']:
-            cards.append((s['title'], s['subtitle'], False, 0.5, min(3.5, total - 0.5)))
+            cards.append((s['title'], s['subtitle'], {}, 0.5, min(3.5, total - 0.5)))
         if s['end']:
-            cards.append((s['end'], '', True, max(0, total - 3.5), min(3.5, total)))
-        for big, small, middle, at, long in cards:
-            card(tmp / f'{k}.png', big, small, middle)
+            cards.append((s['end'], '', {'middle': True}, max(0, total - 3.5), min(3.5, total)))
+        at = 0
+        for c in clips:
+            if c['caption']:
+                cards.append((c['caption'], '', {'caption': True}, at, c['length']))
+            at += c['length']
+        for big, small, style, at, long in cards:
+            card(tmp / f'{k}.png', big, small, **style)
+            soft = min(0.4, long / 4)
             args += ['-loop', '1', '-framerate', fps, '-t', f'{long:.3f}', '-i', tmp / f'{k}.png']
-            g.append(f'[{k}:v]scale={W}:{H},format=rgba,fade=t=in:d=0.4:alpha=1,fade=t=out:st={max(0, long - .4):.3f}:d=0.4:alpha=1,'
+            g.append(f'[{k}:v]scale={W}:{H},format=rgba,fade=t=in:d={soft:.3f}:alpha=1,'
+                     f'fade=t=out:st={long - soft:.3f}:d={soft:.3f}:alpha=1,'
                      f'setpts=PTS+{at:.3f}/TB[t{k}]')
             g.append(f'[{last}][t{k}]overlay=eof_action=pass[o{k}]')
             last, k = f'o{k}', k + 1
@@ -355,10 +438,10 @@ def make(a):
         sounds = []
         if s['music'] != 'none':
             m = s['music']
-            if m == 'auto':
+            if m in TUNES:
+                tune(tmp / 'tune.wav', total, m)
                 m = tmp / 'tune.wav'
-                tune(m, total)
-            args += ['-stream_loop', '-1', '-i', m]
+            args += ['-stream_loop', '-1', '-ss', f'{s["music start"]:.3f}', '-i', m]
             g.append(f'[{k}:a:0]aresample=44100,aformat=channel_layouts=stereo,atrim=duration={total:.3f},volume=0.8[mus]')
             sounds.append('[mus]')
         if s['sound']:
@@ -409,6 +492,7 @@ def main(argv=None):
     q = sub.add_parser('scan', help='look through videos and build a page to pick from')
     q.add_argument('folder')
     q.add_argument('--out', default='work', help='where to put the page and pictures (default: work)')
+    q.add_argument('--music', metavar='FOLDER', help='a folder of your own music to choose from')
     q.add_argument('--every', type=float, default=6, help='seconds between pictures (default: 6)')
     q.add_argument('--only', nargs='+', metavar='NAME', help='only videos with this in their name')
     q.add_argument('--suggest', type=int, default=20, help='how many moments to star (default: 20)')
