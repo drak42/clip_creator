@@ -76,3 +76,5 @@ More help is in the [user guide](docs/user-guide.md): sound and music, looks, an
 ## Tests
 
     .venv/bin/python tests/test_clip.py
+
+The same tests run on Linux, Windows and macOS each time changes are pushed.
