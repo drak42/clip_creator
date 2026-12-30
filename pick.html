@@ -14,12 +14,12 @@ h1{font-size:21px;margin:0 0 4px}h2{font-size:15px;margin:24px 0 8px}p{margin:0 
 label{display:block;margin:0 0 10px;font-size:13px;color:#aab4bf}
 input,select{width:100%;padding:7px 8px;background:#12161a;color:#fff;border:1px solid #414c58;border-radius:5px;font:inherit}
 ol{list-style:none;padding:0;margin:0 0 14px}li{display:grid;grid-template-columns:62px 1fr 62px auto auto auto;gap:5px;align-items:center;margin-bottom:6px;font-size:12px}
-li img{width:62px;border-radius:3px}li div{overflow-wrap:anywhere}li input{padding:5px}audio{width:100%;height:36px;margin-bottom:12px}[hidden]{display:none!important}li .cap{grid-column:2/-1;margin-bottom:6px}select.words{margin-bottom:4px;color:#aab4bf}
+li img{width:62px;border-radius:3px}li div{overflow-wrap:anywhere}li input{padding:5px}audio{width:100%;height:36px;margin-bottom:12px}[hidden]{display:none!important}li .fx{grid-column:2/-1;padding:5px}li .cap{grid-column:2/-1;margin-bottom:6px}#looks{width:100%;border-radius:5px;margin:-4px 0 12px;display:block}select.words{margin-bottom:4px;color:#aab4bf}
 button{background:#2b343e;color:#fff;border:1px solid #46525f;border-radius:5px;padding:6px 9px;font:inherit;cursor:pointer}
 .go{background:#ff7020;border-color:#ff7020;color:#1b0d04;font-weight:650;width:100%;padding:10px;margin-bottom:8px}
 @media(max-width:800px){body{display:block;height:auto}aside{border:0}}
 </style></head><body>
-<main><h1>Pick your moments</h1><p>Click a picture to add it. Click again to take it off. ★ marks frames that are bright, sharp and moving. It can't tell what is in the picture, so check them yourself.</p><div id="videos"></div></main>
+<main><h1>Pick your moments</h1><p>Click a picture to add it. Click again to take it off. <span id="about">★ marks frames that are bright, sharp and moving.</span> Check them yourself, as it can be wrong.</p><div id="videos"></div></main>
 <aside><h1>Your clip: <span id="total">0:00</span></h1><p id="hint">Nothing picked yet.</p><ol id="list"></ol>
 <button id="stars">Add all starred</button> <button id="clear">Clear</button><p></p>
 <p>Choose some wording or type your own. Leave a box empty for no words.</p><datalist id="captions"></datalist>
@@ -29,6 +29,9 @@ button{background:#2b343e;color:#fff;border:1px solid #46525f;border-radius:5px;
 <label id="startbox" hidden>Start the music at<input id="musicstart" value="0:00"></label>
 <audio id="play" controls preload="none"></audio>
 <label>Sound from the camera, 0 to 100<input id="sound" type="number" min="0" max="100" value="0"></label>
+<label>Look<select id="look"></select></label><img id="looks" alt="How this look changes one of your pictures">
+<label>Between moments<select id="transition"></select></label>
+<label>On every moment<select id="effect"></select></label>
 <label>Make it for<select id="for"><option>youtube</option><option>whatsapp</option><option>youtube whatsapp</option></select></label>
 <button class="go" id="save">Save plan</button><p>Then run <code>clip.py make</code> with the saved plan.</p></aside>
 <script>
@@ -49,18 +52,25 @@ $('pickmusic').append(el('option',{value:'?',textContent:'Another file…'}),el(
 $('pickmusic').onchange=()=>{const v=$('pickmusic').value,m=all.find(x=>x.path===v),other=v==='?';
  $('music').value=other?'':v;$('otherbox').hidden=!other;$('startbox').hidden=!(other||D.songs.includes(m));if($('startbox').hidden)$('musicstart').value='0:00';
  $('play').pause();$('play').hidden=!m;if(m)$('play').src=m.url;if(other)$('music').focus()};$('pickmusic').onchange();
+if(D.focus)$('about').textContent='★ marks the best matches for “'+D.focus+'”.';
+const big=t=>t[0].toUpperCase()+t.slice(1),names={cut:'Straight cut',fade:'Fade into each other',black:'Fade through black',white:'Flash of white',wipe:'Wipe',slide:'Slide',circle:'Opening circle',mix:'A mix'};
+const FX=[['none','No effect'],['zoom','Slow zoom in'],['slow','Slow motion'],['slow zoom','Slow motion and zoom'],['fast','Double speed']];
+$('look').append(...D.looks.map(l=>el('option',{value:l.name,textContent:big(l.name)})));$('look').onchange=()=>{$('looks').src=(D.looks.find(l=>l.name===$('look').value)||{img:''}).img};$('look').onchange();
+$('transition').append(...D.transitions.map(t=>el('option',{value:t,textContent:names[t]||big(t)})));
+$('effect').append(...FX.map(([v,t])=>el('option',{value:v,textContent:t})));
+const speed=s=>/slow/.test(s.fx)?.5:/fast/.test(s.fx)?2:1;
 $('captions').append(...D.wording.caption.map(t=>el('option',{value:t})));
 function draw(){for(const [s,b] of tiles){b.classList.toggle('on',picked.includes(s));b.setAttribute('aria-pressed',picked.includes(s))}
  $('list').replaceChildren(...picked.map((s,i)=>{
   const move=d=>{const j=i+d;if(j<0||j>=picked.length)return;[picked[i],picked[j]]=[picked[j],picked[i]];draw()};
   const n=el('input',{type:'number',min:.5,step:.5,value:s.len,ariaLabel:'Seconds',onchange:e=>{s.len=Math.max(.5,Math.min(+e.target.value||4,s.max));s.start=Math.min(s.start,s.max-s.len);draw()}});
-  return el('li',{},el('img',{src:s.img,alt:''}),el('div',{textContent:s.file+' '+clock(s.start)}),n,el('button',{textContent:'↑',ariaLabel:'Move up',onclick:()=>move(-1)}),el('button',{textContent:'↓',ariaLabel:'Move down',onclick:()=>move(1)}),el('button',{textContent:'×',ariaLabel:'Remove',onclick:()=>toggle(s)}),el('input',{className:'cap',value:s.cap||'',placeholder:'Caption, if you want one',ariaLabel:'Caption for '+s.file+' '+clock(s.start),oninput:e=>{s.cap=e.target.value}}))}));
+  return el('li',{},el('img',{src:s.img,alt:''}),el('div',{textContent:s.file+' '+clock(s.start)}),n,el('button',{textContent:'↑',ariaLabel:'Move up',onclick:()=>move(-1)}),el('button',{textContent:'↓',ariaLabel:'Move down',onclick:()=>move(1)}),el('button',{textContent:'×',ariaLabel:'Remove',onclick:()=>toggle(s)}),el('select',{className:'fx',ariaLabel:'Effect for '+s.file+' '+clock(s.start),onchange:e=>{s.fx=e.target.value;draw()}},...[['','Same effect as the rest'],...FX,['replay','Then replay it in slow motion']].map(([v,t])=>el('option',{value:v,textContent:t,selected:v===(s.fx||'')}))),el('input',{className:'cap',value:s.cap||'',placeholder:'Caption, if you want one',ariaLabel:'Caption for '+s.file+' '+clock(s.start),oninput:e=>{s.cap=e.target.value}}))}));
  for(const c of document.querySelectorAll('.cap'))c.setAttribute('list','captions');
- $('total').textContent=clock(picked.reduce((a,s)=>a+s.len,0));$('hint').textContent=picked.length?picked.length+' moments. The number is how many seconds each one lasts.':'Nothing picked yet.'}
+ $('total').textContent=clock(picked.reduce((a,s)=>a+s.len*(s.fx==='replay'?3:1),0));$('hint').textContent=picked.length?picked.length+' moments. The number is how many seconds each one lasts.':'Nothing picked yet.'}
 $('stars').onclick=()=>{for(const v of D.videos)for(const s of v.shots)if(s.star&&!picked.includes(s))picked.push(s);draw()};
 $('clear').onclick=()=>{picked.length=0;draw()};
-function plan(){const o=['folder: '+D.folder];for(const k of ['title','subtitle','end','music','sound','for'])o.push(k+': '+($(k).value.trim()||(k==='music'?'none':'')));if(!$('startbox').hidden)o.push('music start: '+$('musicstart').value.trim());o.push('');
- for(const s of picked){const l=[s.file,clock(Math.floor(s.start*10)/10),s.len],c=(s.cap||'').trim();if(c)l.push('',c);o.push(l.join(' | '))};return o.join('\n')+'\n'}
+function plan(){const o=['folder: '+D.folder];for(const k of ['title','subtitle','end','music','sound','look','transition','effect','for'])o.push(k+': '+($(k).value.trim()||(k==='music'?'none':'')));if(!$('startbox').hidden)o.push('music start: '+$('musicstart').value.trim());o.push('');
+ for(const s of picked){const at=Math.max(0,Math.min(s.start,s.max-s.len*speed(s))),l=[s.file,clock(Math.floor(at*10)/10),s.len],c=(s.cap||'').trim();if(s.fx||c)l.push(s.fx||'');if(c)l.push(c);o.push(l.join(' | '))};return o.join('\n')+'\n'}
 $('save').onclick=()=>{if($('pickmusic').value==='?'&&!$('music').value.trim()){$('hint').textContent='Type the path to your music file, or choose something else.';$('hint').scrollIntoView();return}
  if(!picked.length){$('hint').textContent='Pick at least one moment first.';return}
  const a=el('a',{href:URL.createObjectURL(new Blob([plan()],{type:'text/plain'})),download:'plan.txt'});a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)};

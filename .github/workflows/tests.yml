@@ -30,3 +30,33 @@ jobs:
         run: brew install ffmpeg
       - run: python -m pip install -r requirements.txt
       - run: python tests/test_clip.py
+
+  focus:                                # the same tests, with the real picture-recognition model
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - name: Install FFmpeg (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - name: Install FFmpeg (Windows)
+        if: runner.os == 'Windows'
+        run: choco install ffmpeg -y --no-progress
+      - name: Install FFmpeg (macOS)
+        if: runner.os == 'macOS'
+        run: brew install ffmpeg
+      - run: python -m pip install -r requirements.txt -r requirements-focus.txt
+      - uses: actions/cache@v5
+        with:
+          path: models
+          key: clip-model-${{ hashFiles('focus.py') }}
+          enableCrossOsArchive: true
+      - run: python -c "import focus; focus.fetch()"
+      - run: python tests/test_clip.py

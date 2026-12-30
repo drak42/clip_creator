@@ -3,12 +3,15 @@
 
   clip.py scan FOLDER      look through the videos and build a page to pick moments from
   clip.py make plan.txt    build the clip from the plan that page gives you
+  clip.py watch FOLDER     make clips by itself from any videos put in the folder
 
 Your original videos are only ever read, never changed.
 """
-import argparse, array, json, math, random, re, shutil, subprocess, sys, tempfile, wave
+import argparse, array, json, math, random, re, shutil, subprocess, sys, tempfile, time, wave
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+
+import focus
 
 VIDEO = {'.mp4', '.mov', '.m4v', '.mkv', '.avi', '.mts', '.webm'}
 BUNDLED = ['/Applications/Shotcut.app/Contents/MacOS', r'C:\Program Files\Shotcut', '/opt/homebrew/bin', '/usr/local/bin']
@@ -18,7 +21,19 @@ FONTS = ['/System/Library/Fonts/Supplemental/Arial Bold.ttf', r'C:\Windows\Fonts
          '/usr/share/fonts/liberation-sans/LiberationSans-Bold.ttf']
 SOUND = {'.mp3', '.m4a', '.aac', '.wav', '.flac', '.ogg', '.opus', '.aif', '.aiff', '.wma'}
 TUNES = {'auto': 'Upbeat', 'calm': 'Calm', 'driving': 'Driving'}      # made by this script
-DEFAULTS = {'folder': '.', 'title': '', 'subtitle': '', 'end': '', 'music': 'auto', 'music start': '0', 'sound': '0', 'look': 'vivid', 'for': 'youtube'}
+LOOKS = {       # name: FFmpeg filters
+    'vivid': 'eq=contrast=1.06:saturation=1.18',
+    'plain': 'null',
+    'film': 'colorbalance=rs=-.06:bs=.07:rh=.07:bh=-.08,eq=contrast=1.1:saturation=1.05,vignette=PI/5',
+    'warm': 'colorbalance=rs=.05:bs=-.05:rm=.09:gm=.02:bm=-.09,eq=saturation=1.1',
+    'cool': 'colorbalance=rs=-.04:bs=.06:rm=-.08:bm=.09,eq=contrast=1.04',
+    'vintage': 'curves=preset=vintage,eq=saturation=.8,vignette=PI/4.5,noise=alls=7:allf=t',
+    'black and white': 'hue=s=0,eq=contrast=1.15',
+}
+CHANGES = {'cut': '', 'fade': 'fade', 'black': 'fadeblack', 'white': 'fadewhite', 'wipe': 'wipeleft', 'slide': 'slideleft', 'circle': 'circleopen'}
+MIX = ['fade', 'slide', 'circle', 'wipe']                 # what "mix" goes through in turn
+EFFECTS = {'none', 'zoom', 'slow', 'fast', 'slow zoom'}   # for every moment that has none of its own
+DEFAULTS = {'folder': '.', 'title': '', 'subtitle': '', 'end': '', 'music': 'auto', 'music start': '0', 'sound': '0', 'look': 'vivid', 'transition': 'cut', 'effect': 'none', 'for': 'youtube'}
 
 
 class Problem(Exception):
@@ -93,12 +108,12 @@ def close_keyframes(path):
 
 
 def grab(job):
-    src, at, out, quick = job
+    src, at, out, quick, width = job
     # Reading only keyframes is much faster, but gives the wrong moment if they are far apart.
     for extra in ([['-skip_frame', 'nokey'], []] if quick else [[]]):
         try:
             run([tool('ffmpeg'), '-v', 'error', '-y', *extra, '-ss', f'{at:.2f}', '-i', src,
-                 '-frames:v', '1', '-vf', 'scale=320:-2', out])
+                 '-frames:v', '1', '-vf', f'scale={width}:-2', out])
         except Problem:
             continue
         if Path(out).is_file():
@@ -121,6 +136,50 @@ def score(paths):
     return out
 
 
+def look(files, frames, every, workers, focus_on=''):
+    """Take pictures from each video and score them. Returns [(file, seconds, [{t, path, score, match}])]."""
+    frames.mkdir(parents=True, exist_ok=True)
+    jobs, rows = [], []
+    for n, f in enumerate(files):
+        try:
+            info = probe(f)
+            quick = close_keyframes(f)
+        except Problem as e:
+            print('Skipping:', str(e).splitlines()[0])
+            continue
+        times, t = [], min(every, info['seconds']) / 2
+        while t < info['seconds']:
+            times.append(t)
+            t += every
+        shots = [(f, t, frames / f'{n:03d}_{i:05d}.jpg', quick, 640 if focus_on else 320) for i, t in enumerate(times)]
+        rows.append((f, info, shots))
+        jobs += shots
+    print(f'{len(rows)} videos, {len(jobs)} pictures to take')
+    with ThreadPoolExecutor(workers) as ex:
+        ok = {}
+        for i, (j, good) in enumerate(zip(jobs, ex.map(grab, jobs)), 1):
+            ok[j[2]] = good
+            if i % 50 == 0 or i == len(jobs):
+                print(f'  {i}/{len(jobs)}', flush=True)
+    missed = sum(not g for g in ok.values())
+    if missed:
+        print(f'{missed} pictures could not be taken and are left out')
+    result = []
+    for f, info, shots in rows:
+        shots = [s for s in shots if ok[s[2]]]
+        result.append((f, info['seconds'], [{'t': s[1], 'path': s[2], 'score': m} for s, m in zip(shots, score([s[2] for s in shots]))]))
+    if focus_on:
+        every_shot = [s for _, _, shots in result for s in shots]
+        try:
+            found = focus.scores([s['path'] for s in every_shot], focus_on)
+        except focus.Unavailable as e:
+            raise Problem(str(e))
+        for s, m in zip(every_shot, found):
+            s['match'] = m
+            s['score'] = round(m * (0.4 + 0.6 * s['score']), 3)     # what is in the picture matters most
+    return result
+
+
 def scan(a):
     folder = Path(a.folder).expanduser().resolve()
     if not folder.is_dir():
@@ -138,38 +197,11 @@ def scan(a):
     if not files:
         raise Problem(f'No videos found in {folder}')
     out = Path(a.out).expanduser().resolve()
-    (out / 'frames').mkdir(parents=True, exist_ok=True)
-    jobs, rows = [], []
-    for n, f in enumerate(files):
-        try:
-            info = probe(f)
-            quick = close_keyframes(f)
-        except Problem as e:
-            print('Skipping:', str(e).splitlines()[0])
-            continue
-        times, t = [], min(a.every, info['seconds']) / 2
-        while t < info['seconds']:
-            times.append(t)
-            t += a.every
-        shots = [(f, t, out / 'frames' / f'{n:03d}_{i:05d}.jpg', quick) for i, t in enumerate(times)]
-        rows.append((f, info, shots))
-        jobs += shots
-    print(f'{len(rows)} videos, {len(jobs)} pictures to take')
-    with ThreadPoolExecutor(a.jobs) as ex:
-        ok = {}
-        for i, (j, good) in enumerate(zip(jobs, ex.map(grab, jobs)), 1):
-            ok[j[2]] = good
-            if i % 50 == 0 or i == len(jobs):
-                print(f'  {i}/{len(jobs)}', flush=True)
-    missed = sum(not g for g in ok.values())
-    if missed:
-        print(f'{missed} pictures could not be taken and are left out')
+    rows = look(files, out / 'frames', a.every, a.jobs, a.focus)
     data = []
     for f, info, shots in rows:
-        shots = [s for s in shots if ok[s[2]]]
-        marks = score([s[2] for s in shots]) if shots else []
-        data.append({'file': f.relative_to(folder).as_posix(), 'seconds': round(info['seconds'], 1),
-                     'shots': [{'t': round(s[1], 1), 'img': 'frames/' + s[2].name, 'score': m} for s, m in zip(shots, marks)]})
+        data.append({'file': f.relative_to(folder).as_posix(), 'seconds': round(info, 1),
+                     'shots': [{'t': round(s['t'], 1), 'img': 'frames/' + s['path'].name, 'score': s['score']} for s in shots]})
     best = sorted((s['score'] for d in data for s in d['shots']), reverse=True)
     cut = best[min(len(best) - 1, a.suggest - 1)] if best and a.suggest else 9
     for d in data:
@@ -180,7 +212,15 @@ def scan(a):
     for key in TUNES:
         if not (out / 'tunes' / f'{key}.wav').is_file():
             tune(out / 'tunes' / f'{key}.wav', 12, key)
-    blob = json.dumps({'folder': str(folder), 'videos': data, 'wording': words,
+    looks = []
+    sample = max((s for d in data for s in d['shots']), key=lambda s: s['score'], default=None)
+    if sample:                                          # show each look on one of the person's own pictures
+        (out / 'looks').mkdir(exist_ok=True)
+        for name, filters in LOOKS.items():
+            pic = f'looks/{name.replace(" ", "-")}.jpg'
+            run([tool('ffmpeg'), '-v', 'error', '-y', '-i', out / sample['img'], '-vf', filters, '-frames:v', '1', out / pic])
+            looks.append({'name': name, 'img': pic})
+    blob = json.dumps({'folder': str(folder), 'focus': a.focus, 'videos': data, 'wording': words, 'looks': looks, 'transitions': [*CHANGES, 'mix'],
                        'tunes': music, 'songs': songs(mine)}).replace('<', '\\u003c')
     page = (Path(__file__).resolve().parent / 'pick.html').read_text(encoding='utf-8')
     (out / 'pick.html').write_text(page.replace('/*DATA*/null', blob), encoding='utf-8')
@@ -216,6 +256,70 @@ def wording(folder):
 
 # ---------------------------------------------------------------- plan
 
+def check(s, base):
+    """Check the settings and turn them into numbers and paths. Paths are taken from base."""
+    try:
+        s['sound'] = float(s['sound'].rstrip('%')) / 100
+    except ValueError:
+        raise Problem('sound must be a number from 0 to 100')
+    if not 0 <= s['sound'] <= 1:
+        raise Problem('sound must be a number from 0 to 100')
+    s['for'] = s['for'].lower().replace(',', ' ').split()
+    if not s['for'] or set(s['for']) - {'youtube', 'whatsapp'}:
+        raise Problem('for must be youtube, whatsapp, or both')
+    for k, allowed in (('look', LOOKS), ('transition', [*CHANGES, 'mix']), ('effect', sorted(EFFECTS))):
+        s[k] = ' '.join(s[k].lower().split()) or DEFAULTS[k]
+        if s[k] not in allowed:
+            raise Problem(f'{k} must be one of: {", ".join(allowed)}')
+    try:
+        s['music start'] = seconds(s['music start'] or '0')
+    except ValueError:
+        raise Problem('music start must be a time, such as 0:45')
+    s['music'] = s['music'].strip('"\'') or 'none'           # copied paths often come with quote marks
+    if s['music'].lower() in (*TUNES, 'none'):
+        s['music'], s['music start'] = s['music'].lower(), 0
+    else:
+        s['music'] = (base / Path(s['music']).expanduser()).resolve()
+        if not s['music'].is_file():
+            raise Problem(f'Music not found: {s["music"]}')
+        d = json.loads(run([tool('ffprobe'), '-v', 'error', '-show_entries', 'format=duration:stream=codec_type', '-of', 'json', s['music']]))
+        if not any(x['codec_type'] == 'audio' for x in d.get('streams', [])):
+            raise Problem(f'There is no sound in {s["music"]}')
+        if s['music start'] >= float(d.get('format', {}).get('duration', 1e9)):
+            raise Problem('music start is after the end of the music.')
+
+
+def effects(text):
+    """'slow zoom' to {'speed': 0.5, 'zoom': True, 'replay': False}"""
+    out = {'speed': 1.0, 'zoom': False, 'replay': False}
+    for w in text.lower().split():
+        if w in ('zoom', 'replay'):
+            out[w] = True
+        elif w != 'none':
+            out['speed'] = {'slow': 0.5, 'fast': 2.0}.get(w) or float(w.rstrip('x'))
+    if not 0.25 <= out['speed'] <= 8:
+        raise ValueError(text)
+    return out
+
+
+def finish(clips, everywhere, info):
+    """Apply the effect meant for every moment, check there is enough video, and add the replays."""
+    out = []
+    for c in clips:
+        have = info[c['path']]['seconds']
+        if not c['own']:
+            c = {**c, **effects(everywhere)}
+            spare = c['length'] * c['speed']                # speeding up needs more video: start earlier, or don't speed up
+            if c['speed'] > 1 and c['start'] + spare > have:
+                c = {**c, 'start': have - spare} if have >= spare else {**c, 'speed': 1.0}
+        if have - c['start'] < c['length'] * c['speed'] - 0.05:
+            raise Problem(f'{c["file"]} is too short: {c["length"]:g} seconds from {clock(c["start"])} runs past the end.')
+        out.append(c)
+        if c['replay']:
+            out.append({**c, 'length': c['length'] * c['speed'] * 2, 'speed': 0.5, 'caption': 'Replay'})
+    return out
+
+
 def read_plan(path):
     path = Path(path).expanduser()
     if not path.is_file():
@@ -229,15 +333,14 @@ def read_plan(path):
         if '|' in line and k.strip().lower() not in s:
             p = [x.strip() for x in line.split('|')]
             try:
-                clip = {'file': p[0], 'start': seconds(p[1]), 'length': seconds(p[2]), 'speed': 1.0,
+                clip = {'file': p[0], 'start': seconds(p[1]), 'length': seconds(p[2]),
                         'caption': '|'.join(line.split('|')[4:]).strip()}
-                if len(p) > 3 and p[3]:
-                    clip['speed'] = {'slow': 0.5, 'fast': 2.0}.get(p[3].lower()) or float(p[3].lower().rstrip('x'))
-                if not p[0] or clip['length'] < 0.5 or not 0.25 <= clip['speed'] <= 8:
+                clip.update(effects(p[3] if len(p) > 3 else ''), own=len(p) > 3 and bool(p[3]))
+                if not p[0] or clip['length'] < 0.5:
                     raise ValueError
             except (ValueError, IndexError):
                 raise Problem(f'Line {n} of the plan is not right: {line}\n'
-                              'It should look like: video.mp4 | 2:15 | 5   (then, if you like, | slow or | fast, and | a caption)')
+                              'It should look like: video.mp4 | 2:15 | 5   (then, if you like, | slow, fast, zoom or replay, and | a caption)')
             clips.append(clip)
             continue
         if not colon or k.strip().lower() not in s:
@@ -245,38 +348,12 @@ def read_plan(path):
         s[k.strip().lower()] = v.strip()
     if not clips:
         raise Problem('The plan has no moments in it.')
-    try:
-        s['sound'] = float(s['sound'].rstrip('%')) / 100
-    except ValueError:
-        raise Problem('sound must be a number from 0 to 100')
-    if not 0 <= s['sound'] <= 1:
-        raise Problem('sound must be a number from 0 to 100')
-    s['for'] = s['for'].lower().replace(',', ' ').split()
-    if not s['for'] or set(s['for']) - {'youtube', 'whatsapp'}:
-        raise Problem('for must be youtube, whatsapp, or both')
-    if s['look'] not in ('vivid', 'plain'):
-        raise Problem('look must be vivid or plain')
+    check(s, path.parent)
     base = (path.parent / Path(s['folder']).expanduser()).resolve()
     for c in clips:
         c['path'] = base / c['file']
         if not c['path'].is_file():
             raise Problem(f'Video not found: {c["path"]}')
-    try:
-        s['music start'] = seconds(s['music start'] or '0')
-    except ValueError:
-        raise Problem('music start must be a time, such as 0:45')
-    s['music'] = s['music'].strip('"\'') or 'none'           # copied paths often come with quote marks
-    if s['music'].lower() in (*TUNES, 'none'):
-        s['music'], s['music start'] = s['music'].lower(), 0
-    else:
-        s['music'] = (path.parent / Path(s['music']).expanduser()).resolve()
-        if not s['music'].is_file():
-            raise Problem(f'Music not found: {s["music"]}')
-        d = json.loads(run([tool('ffprobe'), '-v', 'error', '-show_entries', 'format=duration:stream=codec_type', '-of', 'json', s['music']]))
-        if not any(x['codec_type'] == 'audio' for x in d.get('streams', [])):
-            raise Problem(f'There is no sound in {s["music"]}')
-        if s['music start'] >= float(d.get('format', {}).get('duration', 1e9)):
-            raise Problem('music start is after the end of the music.')
     return s, clips
 
 
@@ -380,10 +457,7 @@ def free_name(p):
 def make(a):
     s, clips = read_plan(a.plan)
     info = {p: probe(p) for p in {c['path'] for c in clips}}
-    for c in clips:
-        left = info[c['path']]['seconds'] - c['start']
-        if left < c['length'] * c['speed'] - 0.05:
-            raise Problem(f'{c["file"]} is too short: {c["length"]:g} seconds from {clock(c["start"])} runs past the end.')
+    clips = finish(clips, s['effect'], info)
     total = sum(c['length'] for c in clips)
     fps = min(60, max(24, round(info[clips[0]['path']]['fps'])))
     if a.draft:
@@ -396,12 +470,17 @@ def make(a):
     with tempfile.TemporaryDirectory(prefix='clip_creator_') as tmp:
         tmp = Path(tmp)
         args, g = [], []
-        colour = ',eq=contrast=1.06:saturation=1.18' if s['look'] == 'vivid' else ''
+        # During a transition the last moment runs on a little, so moments still change on the beat and the length stays the same.
+        over = 0 if s['transition'] == 'cut' or len(clips) < 2 else min(0.5, min(c['length'] for c in clips) / 3)
         for i, c in enumerate(clips):
-            args += ['-threads', '2', '-ss', f'{c["start"]:.3f}', '-t', f'{c["length"] * c["speed"]:.3f}', '-i', c['path']]
+            long = c['length'] + (over if i < len(clips) - 1 else 0)
+            args += ['-threads', '2', '-ss', f'{c["start"]:.3f}', '-t', f'{long * c["speed"]:.3f}', '-i', c['path']]
+            big = 1 if a.draft else 2                       # zooming a larger picture moves more smoothly
+            zoom = (f',scale={W * big}:{H * big},zoompan=z=\'1+0.15*min(1,on/{long * fps:.1f})\':x=\'iw/2-iw/zoom/2\':y=\'ih/2-ih/zoom/2\''
+                    f':d=1:s={W}x{H}:fps={fps}' if c['zoom'] else '')
             g.append(f'[{i}:v:0]setpts=(PTS-STARTPTS)/{c["speed"]},scale={W}:{H}:force_original_aspect_ratio=decrease,'
-                     f'pad={W}:{H}:(ow-iw)/2:(oh-ih)/2,setsar=1{colour},fps={fps},format=yuv420p,'
-                     f'tpad=stop_mode=clone:stop_duration=1,trim=duration={c["length"]:.3f},setpts=PTS-STARTPTS[v{i}]')
+                     f'pad={W}:{H}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={fps}{zoom},{LOOKS[s["look"]]},format=yuv420p,'
+                     f'tpad=stop_mode=clone:stop_duration=2,trim=duration={long:.3f},setpts=PTS-STARTPTS,settb=AVTB[v{i}]')
             if s['sound']:
                 if info[c['path']]['audio'] and c['speed'] == 1:
                     g.append(f'[{i}:a:0]aresample=44100,aformat=channel_layouts=stereo,asetpts=PTS-STARTPTS,apad,'
@@ -410,10 +489,18 @@ def make(a):
                     g.append(f'anullsrc=r=44100:cl=stereo,atrim=duration={c["length"]:.3f}[a{i}]')
         n = len(clips)
         if s['sound']:
-            g.append(''.join(f'[v{i}][a{i}]' for i in range(n)) + f'concat=n={n}:v=1:a=1[cut][cam]')
+            g.append(''.join(f'[a{i}]' for i in range(n)) + f'concat=n={n}:v=0:a=1[cam]')
+        if over:
+            at, last = 0, 'v0'
+            for i in range(1, n):
+                at += clips[i - 1]['length']
+                kind = MIX[(i - 1) % len(MIX)] if s['transition'] == 'mix' else s['transition']
+                g.append(f'[{last}][v{i}]xfade=transition={CHANGES[kind]}:duration={over:.3f}:offset={at:.3f}[x{i}]')
+                last = f'x{i}'
         else:
             g.append(''.join(f'[v{i}]' for i in range(n)) + f'concat=n={n}:v=1:a=0[cut]')
-        last, k = 'cut', n
+            last = 'cut'
+        k = n
         cards = []
         if s['title']:
             cards.append((s['title'], s['subtitle'], {}, 0.5, min(3.5, total - 0.5)))
@@ -475,12 +562,214 @@ def make(a):
             outs += enc + ['-map_metadata', '-1', '-movflags', '+faststart', '-t', f'{total:.3f}', part]
         print(f'Building {total:g} seconds from {n} moments...', flush=True)
         run([tool('ffmpeg'), '-v', 'error', '-y', *args, '-filter_complex', ';'.join(g), *outs])
+        made = []
         for part, final in names:                       # only finished files reach your folder
             got = probe(part)['seconds']
             if abs(got - total) > 0.5:
                 raise Problem(f'The finished video is {got:.1f} seconds, not {total:.1f}. Nothing was saved.')
             shutil.move(part, final)
+            made.append(final)
             print(f'Saved {final}  ({final.stat().st_size / 1e6:.1f} MB)')
+    return made
+
+
+# ---------------------------------------------------------------- watch
+
+WATCH = {'focus': '', 'length': '60', 'moment': '4', 'clips': 'one'}
+STARTER = """# What to make from videos put in this folder. Change it whenever you like; it is read again each time.
+
+# What should the clip be about? Examples: rc cars   or   horses   or   person, dog
+# Leave it empty to pick the liveliest moments.
+focus: {focus}
+
+# How long the clip should be, and each moment in it, in seconds
+length: 60
+moment: 4
+
+# one = a single clip from all the videos added together. each = a clip for every video.
+clips: one
+
+# Words on the clip. Leave empty for none.
+title:
+subtitle:
+end: Thanks for watching
+
+# auto, calm, driving, none, or the path to a music file
+music: auto
+music start: 0:00
+
+# The camera's own sound, 0 to 100
+sound: 0
+
+# How it looks: vivid, plain, film, warm, cool, vintage, black and white
+look: vivid
+
+# Between moments: cut, fade, black, white, wipe, slide, circle, or mix for some of each
+transition: cut
+
+# On every moment: none, zoom, slow, fast, slow zoom
+effect: none
+
+# youtube, whatsapp, or both
+for: youtube
+"""
+
+
+def read_request(path):
+    s = {**DEFAULTS, **WATCH}
+    del s['folder']
+    for n, line in enumerate(path.read_text(encoding='utf-8-sig').splitlines(), 1):
+        line = line.strip()
+        k, colon, v = line.partition(':')
+        k = k.strip().lower()
+        if not line or line.startswith('#'):
+            continue
+        if not colon or k not in s:
+            raise Problem(f'Line {n} of {path.name} is not understood: {line}')
+        s[k] = v.strip() or (s[k] if k in ('length', 'moment', 'clips', 'sound', 'look', 'transition', 'effect', 'for', 'music start') else '')
+    raw = dict(s)
+    check(s, path.parent)
+    try:
+        length, moment = seconds(s['length']), seconds(s['moment'])
+    except ValueError:
+        raise Problem('length and moment must be in seconds, such as 60 and 4')
+    if not 1 <= moment <= length <= 1800:
+        raise Problem('moment must be at least 1 second, and length must be longer than moment and no more than 30 minutes')
+    if s['clips'].lower() not in ('one', 'each'):
+        raise Problem('clips must be one or each')
+    raw.update(length=length, moment=moment, clips=s['clips'].lower(), focus=', '.join(focus.words(s['focus'])))
+    if isinstance(s['music'], Path):
+        raw['music'] = str(s['music'])
+    return raw
+
+
+def running_order(path):
+    """GoPro splits long videos: GOPR0012, GP010012, GP020012. Keep those together and in order."""
+    m = re.fullmatch(r'(?:GOPR|G[PHXL](\d\d))(\d{4})', path.stem, re.I)
+    return (0, m[2], m[1] or '00', path.name) if m else (1, path.name.lower(), '', path.name)
+
+
+def choose(rows, length, moment, focus_on=False):
+    """Pick the best moments, spread out, in the order they were filmed. Returns [(file, start, length, shot)]."""
+    want = max(1, round(length / moment))
+    spread = min(30, sum(r[1] for r in rows) / (want * 3))
+    options = sorted(((s['score'], -i, -s['t'], s) for i, r in enumerate(rows) for s in r[2]
+                      if s['score'] > 0 and (not focus_on or s['match'] >= 0.5)), key=lambda x: x[:3], reverse=True)
+    got = []
+    for gap in (max(spread, moment * 1.25), moment * 1.25):         # come closer together only if there aren't enough
+        for _, i, _, shot in options:
+            f, total, _ = rows[-i]
+            long = min(moment, math.floor(total * 10) / 10)
+            start = max(0, min(math.floor((shot['t'] - moment * .4) * 10) / 10, math.floor((total - long) * 10) / 10))
+            if len(got) < want and long >= 0.5 and all(g[0] != -i or abs(g[1] - start) >= gap for g in got):
+                got.append((-i, start, long, shot))
+    return [(rows[i][0], start, long, shot) for i, start, long, shot in sorted(got, key=lambda g: g[:2])]
+
+
+def auto_clip(files, home, ask, say):
+    """Make a clip from these videos, following the request."""
+    files = sorted(files, key=running_order)
+    total = sum(probe(f)['seconds'] for f in files)
+    with tempfile.TemporaryDirectory(prefix='clip_creator_') as tmp:
+        rows = look(files, Path(tmp), max(1.0, min(10.0, total / 900)), 4, ask['focus'])
+    picks = choose(rows, ask['length'], ask['moment'], bool(ask['focus']))
+    if not picks:
+        raise Problem(f'Nothing that looks like "{ask["focus"]}" was found.' if ask['focus'] else 'No clear moments were found.')
+    if ask['focus'] and max(p[3]['match'] for p in picks) < 0.65:
+        say(f'Not sure these moments show "{ask["focus"]}". Check the clip.')
+    done = home / 'clips'
+    done.mkdir(exist_ok=True)
+    name = re.sub(r'[^\w-]+', '-', ask['title'] or files[0].stem).strip('-').lower()[:60] or 'clip'
+    plan = free_name(done / f'{time.strftime("%Y-%m-%d")}-{name}.txt')
+    lines = [f'{k}: {ask[k]}' for k in DEFAULTS if k != 'folder']
+    plan.write_text('\n'.join(['# Made by the watch folder. Change it and run: clip.py make ' + plan.name, 'folder: ..', *lines, '',
+                               *(f'{f.name} | {clock(start)} | {long:g}' for f, start, long, _ in picks)]) + '\n', encoding='utf-8')
+    return make(argparse.Namespace(plan=str(plan), out=None, draft=False))
+
+
+def watch(a):
+    home = Path(a.folder).expanduser().resolve()
+    if home.parent.is_dir():
+        home.mkdir(exist_ok=True)
+    if not home.is_dir():
+        raise Problem(f'Folder not found: {home}')
+    pillow(), tool('ffmpeg'), tool('ffprobe')
+    request, memory = home / 'clip.txt', home / '.clip_creator.json'
+    if not request.is_file():
+        request.write_text(STARTER.format(focus=a.focus), encoding='utf-8')
+        print(f'Made {request}. Open it to say what you want.')
+
+    def say(text):
+        print(text, flush=True)
+        (home / 'clips').mkdir(exist_ok=True)
+        with open(home / 'clips' / 'log.txt', 'a', encoding='utf-8') as f:
+            f.write(f'{time.strftime("%Y-%m-%d %H:%M")}  {text}\n')
+
+    try:
+        seen = {} if a.redo else json.loads(memory.read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        seen = {}
+    steady, told = {}, None
+    print(f'Watching {home}' + ('' if a.once else '\nPress Ctrl+C to stop.'), flush=True)
+    while True:
+        try:
+            asked = request.read_text(encoding='utf-8-sig') if request.is_file() else ''
+            new = {}
+            for p in home.iterdir():
+                if p.suffix.lower() in VIDEO and not p.name.startswith('.') and p.is_file():
+                    mark = [p.stat().st_size, int(p.stat().st_mtime)]
+                    old = seen.get(p.name)
+                    # Skip finished videos. Try failed ones again once the video or the request changes.
+                    if not old or old['mark'] != mark or (not old['ok'] and old['asked'] != asked):
+                        new[p] = mark
+            now = time.monotonic()
+            steady = {p: (m, steady[p][1] if p in steady and steady[p][0] == m else now) for p, m in new.items()}
+            ready = bool(new) and (a.once or all(now - since >= a.wait for _, since in steady.values()))     # still copying?
+            if ready:
+                try:
+                    ask = read_request(request)
+                except (Problem, OSError) as e:
+                    if a.once:
+                        raise Problem(str(e))
+                    if told != str(e):
+                        told = str(e)
+                        say(f'Waiting: {told}')
+                    ready = False
+            if ready:
+                told, good = None, []
+
+                def note(files, ok):
+                    for p in files:
+                        seen[p.name] = {'mark': new[p], 'ok': ok, 'asked': asked}
+                    memory.write_text(json.dumps(seen, indent=1), encoding='utf-8')
+                for p in new:
+                    try:
+                        probe(p)
+                        good.append(p)
+                    except Problem:
+                        say(f'{p.name} can\'t be read as a video, so it was left out.')
+                        note([p], False)
+                for group in ([good] if ask['clips'] == 'one' else [[p] for p in sorted(good, key=running_order)]):
+                    if not group:
+                        continue
+                    names = ', '.join(p.name for p in sorted(group, key=running_order))
+                    say(f'Making a clip from {names}')
+                    try:
+                        for made in auto_clip(group, home, ask, say):
+                            say(f'Finished: clips/{made.name}')
+                        note(group, True)
+                    except Problem as e:
+                        say(f'No clip made. {e}')
+                        note(group, False)
+        except OSError as e:                            # a network folder can come and go
+            if a.once:
+                raise Problem(str(e))
+            if told != str(e):
+                told = str(e)
+                print(f'Waiting: {told}', flush=True)
+        if a.once:
+            return
+        time.sleep(min(5, max(.2, a.wait / 3)))
 
 
 def main(argv=None):
@@ -492,6 +781,7 @@ def main(argv=None):
     q = sub.add_parser('scan', help='look through videos and build a page to pick from')
     q.add_argument('folder')
     q.add_argument('--out', default='work', help='where to put the page and pictures (default: work)')
+    q.add_argument('--focus', default='', help='star moments that show this, such as "rc cars" or "horses, person"')
     q.add_argument('--music', metavar='FOLDER', help='a folder of your own music to choose from')
     q.add_argument('--every', type=float, default=6, help='seconds between pictures (default: 6)')
     q.add_argument('--only', nargs='+', metavar='NAME', help='only videos with this in their name')
@@ -503,6 +793,13 @@ def main(argv=None):
     q.add_argument('--out', help='folder for the finished clip (default: next to the plan)')
     q.add_argument('--draft', action='store_true', help='quick small version to check the cuts')
     q.set_defaults(go=make)
+    q = sub.add_parser('watch', help='make clips by itself from videos put in a folder')
+    q.add_argument('folder')
+    q.add_argument('--focus', default='', help='what clips should show; used when clip.txt is first made')
+    q.add_argument('--once', action='store_true', help='deal with what is there now, then stop')
+    q.add_argument('--redo', action='store_true', help='make clips again from videos already dealt with')
+    q.add_argument('--wait', type=float, default=30, help='seconds a video must stay unchanged before it is used (default: 30)')
+    q.set_defaults(go=watch)
     a = p.parse_args(argv)
     if a.cmd == 'scan' and (a.every < 0.5 or a.jobs < 1 or a.suggest < 0):
         p.error('--every must be at least 0.5, --jobs at least 1 and --suggest not below 0')
@@ -510,6 +807,8 @@ def main(argv=None):
         a.go(a)
     except Problem as e:
         sys.exit(f'Problem: {e}')
+    except KeyboardInterrupt:
+        print('\nStopped.')
 
 
 if __name__ == '__main__':

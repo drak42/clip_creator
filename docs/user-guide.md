@@ -2,6 +2,80 @@
 
 Start with the [README](../README.md) for setting up and making your first clip. This page covers the details.
 
+## Watch folder
+
+    .venv/bin/python clip.py watch ~/Movies/ClipDrop
+
+Leave it running and copy videos in. It waits until a video has stopped changing for 30 seconds, so it won't start on a half-copied one. Press Ctrl+C to stop it. It only works while it is running.
+
+What it makes is set by `clip.txt` in the folder:
+
+| Setting | What it does |
+|---|---|
+| `focus` | what to look for, such as `rc cars` or `person, dog`. Empty picks the liveliest moments |
+| `length` | how long the clip should be, in seconds. It is shorter if there aren't enough good moments |
+| `moment` | how long each moment lasts, in seconds |
+| `clips` | `one` makes a single clip from the videos you add together, `each` makes one for every video |
+
+The titles, `music`, `sound`, `look`, `transition`, `effect` and `for` work as they do in a plan.
+
+Inside the folder's `clips` folder you'll find:
+
+- the finished clips
+- a plan for each clip, so you can change the moments or add captions and build it again with `clip.py make`
+- `log.txt`, which says what was made, and why if something wasn't
+
+Each video is used once. To use them all again, add `--redo`. If a video couldn't be used, it is tried again when you change the video or `clip.txt`.
+
+Add `--once` to deal with what is there now and then stop.
+
+### Focus
+
+- Use plain words for things you can see: `rc cars`, `horses`, `a red tractor`. Put a comma between different things; any of them counts.
+- It is most reliable with everyday things: people, horses, dogs, cats, birds, cows, sheep, cars, trucks, bikes, boats and about 70 others. It can use any other words too, but is wrong more often.
+- It finds things best when they are clear and not too small in the picture.
+- If nothing matches, no clip is made. If the matches are weak, a clip is made and `log.txt` says it isn't sure.
+- It recognises kinds of things, such as a person. It doesn't know who anyone is.
+- Allow a few minutes for each batch. Long videos are looked at every 1 to 10 seconds, so a very short moment can be missed.
+
+## Choosing on the page
+
+![The choices on the picking page](media/choices.png)
+
+Everything below can be chosen here, or written in a plan. For a watch folder, put it in `clip.txt`.
+
+## Effects
+
+**Looks** change the colours of the whole clip. The page shows each one on one of your own pictures.
+
+![The seven looks](media/looks.jpg)
+
+**Transitions** are how one moment changes to the next:
+
+| Setting | What you see |
+|---|---|
+| `cut` | a straight change |
+| `fade` | one fades into the other |
+| `black`, `white` | a dip to black, or a flash of white |
+| `wipe`, `slide`, `circle` | the new moment wipes across, pushes in, or opens from the middle |
+| `mix` | fade, slide, circle and wipe in turn |
+
+They last up to half a second and don't change the length of the clip.
+
+**Effects on moments** can be set for one moment, or for every moment with `effect`:
+
+| Effect | What it does |
+|---|---|
+| `zoom` | moves in slowly |
+| `slow` | half speed |
+| `slow zoom` | both |
+| `fast` | double speed |
+| `replay` | plays the moment, then again in slow motion with the caption "Replay". Only for single moments |
+
+A moment's own effect is used instead of the one for every moment. Use `none` to leave a moment alone. A 4 second moment with a replay takes 12 seconds.
+
+Transitions, zooms and vintage take longer to build. Use `--draft` to try them out.
+
 ## Sound and music
 
 A clip can have music, the camera's own sound, both, or neither.
@@ -37,8 +111,6 @@ For YouTube, only use music you have the right to use. The Audio Library in YouT
 
 ## Wording
 
-![The wording and music part of the picking page](media/wording-music.png)
-
 There are four places for words:
 
 | Where | When it shows |
@@ -64,13 +136,13 @@ Keep captions short, as long ones are shrunk to fit. Emoji don't show up properl
 
 ## The plan, line by line
 
-    video name | start | seconds | speed | caption
+    video name | start | seconds | effect | caption
 
 - **Video name** is the path inside `folder`.
 - **Start** can be `95`, `1:35` or `1:02:03`.
 - **Seconds** is how long the moment lasts in the finished clip.
-- **Speed** is optional: `slow` (half), `fast` (double), or a number from 0.25 to 8. A 4 second moment at `fast` uses 8 seconds of the video.
-- **Caption** is optional: words shown at the top left while that moment plays. Leave the speed empty if you only want a caption: `video.mp4 | 1:35 | 4 | | Nice line`.
+- **Effect** is optional: `slow`, `fast`, `zoom`, `replay` or `none`. You can also give a speed from 0.25 to 8, such as `1.5`, and join them: `1.5 zoom`. A 4 second moment at `fast` uses 8 seconds of the video.
+- **Caption** is optional: words shown at the top left while that moment plays. Leave the effect empty if you only want a caption: `video.mp4 | 1:35 | 4 | | Nice line`.
 
 Lines that start with `#` are ignored. If `folder` or `music` isn't a full path, it is taken from where the plan is.
 
@@ -86,6 +158,7 @@ Lines that start with `#` are ignored. If `folder` or `music` isn't a full path,
 | Option | What it does |
 |---|---|
 | `--only NAME NAME` | only videos with one of these in the name |
+| `--focus "rc cars"` | star the moments that show this |
 | `--music FOLDER` | a folder of your own music to list on the page |
 | `--every 3` | seconds between pictures (normally 6) |
 | `--suggest 40` | how many moments to star (normally 20) |
@@ -98,6 +171,8 @@ Lines that start with `#` are ignored. If `folder` or `music` isn't a full path,
 |---|---|
 | `ffmpeg was not found` | Install FFmpeg, then open a new terminal. |
 | `Music not found` | Check the path. On the page, choose your song from the list if you can. |
+| `The focus option needs one more set-up step` | Run `.venv/bin/pip install -r requirements-focus.txt`. |
+| `Nothing that looks like … was found` | Try simpler words, or leave `focus` empty. |
 | `Pillow is missing` | Run the set-up lines in the README, and start the script with the Python in `.venv`. |
 | `runs past the end` | The moment is longer than what is left of the video. Start earlier or make it shorter. |
 | `Video not found` | Check `folder`. If it is on a network drive, check the drive is connected. |

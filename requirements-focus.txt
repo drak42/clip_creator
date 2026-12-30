@@ -1,0 +1,3 @@
+# Only needed for the focus option
+opencv-python-headless>=5.1
+certifi
