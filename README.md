@@ -119,3 +119,7 @@ The [user guide](docs/user-guide.md) has step-by-step instructions and explains 
     .venv/bin/python tests/test_app.py
 
 The same tests run on Linux, Windows and macOS each time changes are pushed.
+
+## Licence
+
+[MIT](LICENSE). You can use, change and share this, as long as you keep the copyright notice.
