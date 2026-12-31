@@ -362,7 +362,7 @@ CHOICES = [('Pick moments from my videos', scan), ('Build a clip from a plan I s
 
 def main():
     while True:
-        print('\n=== clip_creator ===\n')
+        print(f'\n=== clip_creator {clip.VERSION} ===\n')
         for i, (name, _) in enumerate(CHOICES, 1):
             print(f'  {i}. {name}')
         print('  q. Quit\n')

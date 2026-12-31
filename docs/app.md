@@ -58,6 +58,7 @@ The settings are kept in `clip.txt` in that folder, so each watch folder has its
 
 - **Progress** is shown at the bottom, along with the reason if something doesn't work.
 - **One job runs at a time.** Press **Stop** to end it.
+- **The bar shows how far it is,** with a rough guess of the time left above it. Watching a folder shows this only while it is working on something.
 - **Folders inside a watch folder** are looked in too.
 - **Closing the app** stops what it is doing. It asks first.
 - The [user guide](user-guide.md) explains every setting.

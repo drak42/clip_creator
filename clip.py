@@ -16,6 +16,8 @@ import filmed
 import focus
 import photos
 
+VERSION = '1.0.0'          # CHANGELOG.md says what changed
+
 VIDEO = {'.mp4', '.mov', '.m4v', '.mkv', '.avi', '.mts', '.webm'}
 BUNDLED = ['/Applications/Shotcut.app/Contents/MacOS', r'C:\Program Files\Shotcut', '/opt/homebrew/bin', '/usr/local/bin']
 FONTS = ['/System/Library/Fonts/Supplemental/Arial Bold.ttf', r'C:\Windows\Fonts\arialbd.ttf',
@@ -67,6 +69,53 @@ def run(cmd):
     if r.returncode:
         raise Problem(f'{Path(str(cmd[0])).name} failed:\n' + r.stderr.strip()[-1500:])
     return r.stdout
+
+
+def run_telling(cmd, tell):
+    """Run FFmpeg, calling tell() with how many frames it has made so far."""
+    with tempfile.TemporaryFile() as wrong:
+        job = subprocess.Popen([str(cmd[0]), '-progress', 'pipe:1', '-nostats', *(str(c) for c in cmd[1:])], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                               stderr=wrong, encoding='utf-8', errors='replace')
+        try:
+            for line in job.stdout:
+                if line.startswith('frame=') and line[6:].strip().isdigit():
+                    tell(int(line[6:]))
+            job.wait()
+        except BaseException:                               # such as Ctrl+C
+            job.kill()
+            job.wait()
+            raise
+        finally:
+            job.stdout.close()
+        if job.returncode:
+            wrong.seek(0)
+            raise Problem(f'{Path(str(cmd[0])).name} failed:\n' + wrong.read().decode('utf-8', 'replace').strip()[-1500:])
+
+
+class Progress:
+    """Shows how far a job is, and roughly how long is left, on one line that keeps changing."""
+    def __init__(self, total, things=''):
+        self.total, self.things, self.began, self.told, self.shown = total, things, time.monotonic(), 0, ''
+
+    def __enter__(self):
+        return self
+
+    def __call__(self, done):
+        now, part = time.monotonic(), min(1, done / self.total)
+        if part < 1 and now - self.told < 1:
+            return
+        gone, left = now - self.began, ''
+        if part < 1 and gone > 10 and part > .02:
+            wait = gone / part - gone
+            left = ', less than a minute left' if wait < 50 else f', about {(m := round(wait / 60) or 1)} minute{"s" * (m > 1)} left'
+        text = (f'  {done}/{self.total} {self.things}, ' if self.things else '  ') + f'{int(part * 100)}%{left}'
+        if text != self.shown:
+            print('\r' + text.ljust(len(self.shown)), end='', flush=True)
+            self.told, self.shown = now, text
+
+    def __exit__(self, *problem):
+        if self.shown:
+            print(flush=True)
 
 
 def probe(path):
@@ -201,12 +250,11 @@ def look(files, frames, every, workers, focus_on=''):
         rows.append((f, info, shots))
         jobs += shots
     print(f'{len(rows)} videos, {len(jobs)} pictures to take')
-    with ThreadPoolExecutor(workers) as ex:
+    with ThreadPoolExecutor(workers) as ex, Progress(len(jobs), 'pictures') as far:
         ok = {}
         for i, (j, good) in enumerate(zip(jobs, ex.map(grab, jobs)), 1):
             ok[j[2]] = good
-            if i % 50 == 0 or i == len(jobs):
-                print(f'  {i}/{len(jobs)}', flush=True)
+            far(i)
     missed = sum(not g for g in ok.values())
     if missed:
         print(f'{missed} pictures could not be taken and are left out')
@@ -573,89 +621,157 @@ def intro(s, clips):
     return note
 
 
+def in_pieces(lengths, most=8, least=4):
+    """Split a clip into runs of moments, so a long one needs no more memory than a short one. Returns [(first, after last)].
+    Each run lasts long enough to hold the title, or the end title and the fade out."""
+    out, a = [], 0
+    for b in range(1, len(lengths) + 1):
+        if b - a >= most and sum(lengths[a:b]) >= least:
+            out.append((a, b))
+            a = b
+    if a < len(lengths):
+        if out and sum(lengths[a:]) < least:
+            a = out.pop()[0]
+        out.append((a, len(lengths)))
+    return out
+
+
 def make(a):
     s, clips = read_plan(a.plan)
-    info = {p: probe(p) for p in {c['path'] for c in clips}}
+    files = {c['path'] for c in clips}
+    print(f'Checking {len(files)} file{"s" * (len(files) > 1)}...', flush=True)
+    info = {p: probe(p) for p in files}
     clips = finish(clips, s['effect'], info, s['photo zoom'] == 'on')
-    total = sum(c['length'] for c in clips)
     fps = min(60, max(24, round(next((info[c['path']]['fps'] for c in clips if info[c['path']]['fps']), 30))))
     if a.draft:
         fps = min(fps, 25)
+    kinds = ['draft'] if a.draft else list(dict.fromkeys(s['for']))
+    step = 2 if 'whatsapp' in kinds and fps >= 48 else 1    # WhatsApp gets every second frame of a fast video
+    starts, at = [0], 0                                     # in frames, so nothing drifts where pieces are joined
+    for c in clips:
+        at += c['length']
+        starts.append(max(starts[-1] + step, step * round(at * fps / step)))
+    clips = [{**c, 'length': (y - x) / fps} for c, x, y in zip(clips, starts, starts[1:])]
+    n, total = len(clips), starts[-1] / fps
     W, H = (960, 540) if a.draft else (1920, 1080)
+    rate = min(4000, int(15 * 8 * 1000 / total) - 140)      # aim to stay under 16 MB
+    if 'whatsapp' in kinds and rate < 300:
+        raise Problem('This is too long for WhatsApp. Keep it under about 4 minutes.')
     outdir = Path(a.out).expanduser() if a.out else Path(a.plan).expanduser().resolve().parent
     outdir.mkdir(parents=True, exist_ok=True)
     stem = Path(a.plan).stem
+    # During a transition the last moment runs on a little, so moments still change on the beat and the length stays the same.
+    over = 0 if s['transition'] == 'cut' or n < 2 else max(1, round(min(0.5, min(c['length'] for c in clips) / 3) * fps)) / fps
 
-    with tempfile.TemporaryDirectory(prefix='clip_creator_') as tmp:
-        tmp = Path(tmp)
-        args, g = [], []
-        # During a transition the last moment runs on a little, so moments still change on the beat and the length stays the same.
-        over = 0 if s['transition'] == 'cut' or len(clips) < 2 else min(0.5, min(c['length'] for c in clips) / 3)
-        for i, c in enumerate(clips):
-            long = c['length'] + (over if i < len(clips) - 1 else 0)
-            big = 1 if a.draft else 2                       # zooming a larger picture moves more smoothly
-            if info[c['path']].get('photo'):
+    cards = []
+    note = intro(s, clips)
+    if s['title'] or note:
+        cards.append((s['title'] or note, s['subtitle'] if s['title'] else '', {'note': note} if s['title'] else {'plain': True}, min(0.5, total / 4), min(3.5, total - 0.5)))
+    if s['end']:
+        cards.append((s['end'], '', {'middle': True}, max(0, total - 3.5), min(3.5, total)))
+    cards += [(c['caption'], '', {'caption': True}, at / fps, c['length']) for c, at in zip(clips, starts) if c['caption']]
+
+    def moment(i, k, tmp):
+        """The input for moment i, and the filters that turn input k into its pictures."""
+        c = clips[i]
+        long = c['length'] + (over if i < n - 1 else 0)
+        big = 1 if a.draft else 2                           # zooming a larger picture moves more smoothly
+        if info[c['path']].get('photo'):
+            pic = tmp / f'photo{i}.png'
+            if not pic.is_file():
                 try:
-                    photos.frame(c['path'], tmp / f'photo{i}.png', (W * big, H * big) if c['zoom'] else (W, H), c['zoom'])
+                    photos.frame(c['path'], pic, (W * big, H * big) if c['zoom'] else (W, H), c['zoom'])
                 except photos.Unreadable as e:
                     raise Problem(str(e))
-                args += ['-i', tmp / f'photo{i}.png']
-                move = (f'zoompan=z=\'1+{photos.GROW - 1:.2f}*min(1,on/{long * fps:.1f})\':x=\'iw/2-iw/zoom/2\':y=\'ih/2-ih/zoom/2\''
-                        f':d={math.ceil(long * fps) + 1}:s={W}x{H}:fps={fps}' if c['zoom'] else f'tpad=stop_mode=clone:stop_duration={long + 1:.3f}')
-                g.append(f'[{i}:v:0]scale=out_color_matrix=bt709:out_range=tv,format=yuv444p,{move},setsar=1,fps={fps},{LOOKS[s["look"]]},'
-                         f'format=yuv420p,tpad=stop_mode=clone:stop_duration=1,trim=duration={long:.3f},setpts=PTS-STARTPTS,settb=AVTB[v{i}]')
-                if s['sound']:
-                    g.append(f'anullsrc=r=44100:cl=stereo,atrim=duration={c["length"]:.3f}[a{i}]')
-                continue
-            args += ['-threads', '2', '-ss', f'{c["start"]:.3f}', '-t', f'{long * c["speed"]:.3f}', '-i', c['path']]
-            zoom = (f',scale={W * big}:{H * big},zoompan=z=\'1+0.15*min(1,on/{long * fps:.1f})\':x=\'iw/2-iw/zoom/2\':y=\'ih/2-ih/zoom/2\''
-                    f':d=1:s={W}x{H}:fps={fps}' if c['zoom'] else '')
-            g.append(f'[{i}:v:0]setpts=(PTS-STARTPTS)/{c["speed"]},scale={W}:{H}:force_original_aspect_ratio=decrease{sdr() if info[c["path"]]["hdr"] else ""},'
-                     f'{f"pad={W}:{H}:(ow-iw)/2:(oh-ih)/2" if info[c["path"]]["wide"] else backdrop(i, W, H)},setsar=1,fps={fps}{zoom},{LOOKS[s["look"]]},format=yuv420p,'
-                     f'tpad=stop_mode=clone:stop_duration=2,trim=duration={long:.3f},setpts=PTS-STARTPTS,settb=AVTB[v{i}]')
-            if s['sound']:
+            move = (f'zoompan=z=\'1+{photos.GROW - 1:.2f}*min(1,on/{long * fps:.1f})\':x=\'iw/2-iw/zoom/2\':y=\'ih/2-ih/zoom/2\''
+                    f':d={math.ceil(long * fps) + 1}:s={W}x{H}:fps={fps}' if c['zoom'] else f'tpad=stop_mode=clone:stop_duration={long + 1:.3f}')
+            return ['-i', pic], (f'[{k}:v:0]scale=out_color_matrix=bt709:out_range=tv,format=yuv444p,{move},setsar=1,fps={fps},{LOOKS[s["look"]]},'
+                                 f'format=yuv420p,tpad=stop_mode=clone:stop_duration=1,trim=end_frame={round(long * fps)}')
+        zoom = (f',scale={W * big}:{H * big},zoompan=z=\'1+0.15*min(1,on/{long * fps:.1f})\':x=\'iw/2-iw/zoom/2\':y=\'ih/2-ih/zoom/2\''
+                f':d=1:s={W}x{H}:fps={fps}' if c['zoom'] else '')
+        return (['-threads', '2', '-ss', f'{c["start"]:.3f}', '-t', f'{long * c["speed"]:.3f}', '-i', c['path']],
+                f'[{k}:v:0]setpts=(PTS-STARTPTS)/{c["speed"]},scale={W}:{H}:force_original_aspect_ratio=decrease{sdr() if info[c["path"]]["hdr"] else ""},'
+                f'{f"pad={W}:{H}:(ow-iw)/2:(oh-ih)/2" if info[c["path"]]["wide"] else backdrop(k, W, H)},setsar=1,fps={fps}{zoom},{LOOKS[s["look"]]},format=yuv420p,'
+                f'tpad=stop_mode=clone:stop_duration=2,trim=end_frame={round(long * fps)}')
+
+    def piece(number, first, end, tmp, tell):
+        """Build moments first to end - 1. After the first piece, it opens with the last of the moment before, for the transition."""
+        early = 1 if over and first else 0
+        args, g = [], []
+        for k, i in enumerate(range(first - early, end)):
+            c = clips[i]
+            source, filters = moment(i, k, tmp)
+            args += source
+            tail = f',setpts=PTS-STARTPTS,trim=start_frame={round(c["length"] * fps)}' if i < first else ''
+            g.append(f'{filters}{tail},setpts=PTS-STARTPTS,settb=AVTB[v{i}]')
+            if s['sound'] and i >= first:
                 if info[c['path']]['audio'] and c['speed'] == 1:
-                    g.append(f'[{i}:a:0]aresample=44100,aformat=channel_layouts=stereo,asetpts=PTS-STARTPTS,apad,'
-                             f'atrim=duration={c["length"]:.3f},afade=t=in:d=0.05,afade=t=out:st={c["length"] - .05:.3f}:d=0.05[a{i}]')
-                else:                                   # sped up or slowed down sound is not worth hearing
-                    g.append(f'anullsrc=r=44100:cl=stereo,atrim=duration={c["length"]:.3f}[a{i}]')
-        n = len(clips)
+                    g.append(f'[{k}:a:0]aresample=44100,aformat=channel_layouts=stereo,asetpts=PTS-STARTPTS,apad,'
+                             f'atrim=duration={c["length"]:.6f},afade=t=in:d=0.05,afade=t=out:st={max(0, c["length"] - .05):.3f}:d=0.05[a{i}]')
+                else:                                       # sped up or slowed down sound is not worth hearing
+                    g.append(f'anullsrc=r=44100:cl=stereo,atrim=duration={c["length"]:.6f}[a{i}]')
         if s['sound']:
-            g.append(''.join(f'[a{i}]' for i in range(n)) + f'concat=n={n}:v=0:a=1[cam]')
+            g.append(''.join(f'[a{i}]' for i in range(first, end)) + f'concat=n={end - first}:v=0:a=1[cam]')
         if over:
-            at, last = 0, 'v0'
-            for i in range(1, n):
-                at += clips[i - 1]['length']
+            last = f'v{first - early}'
+            for i in range(first - early + 1, end):
                 kind = MIX[(i - 1) % len(MIX)] if s['transition'] == 'mix' else s['transition']
-                g.append(f'[{last}][v{i}]xfade=transition={CHANGES[kind]}:duration={over:.3f}:offset={at:.3f}[x{i}]')
+                g.append(f'[{last}][v{i}]xfade=transition={CHANGES[kind]}:duration={over:.6f}:offset={(starts[i] - starts[first]) / fps:.6f}[x{i}]')
                 last = f'x{i}'
         else:
-            g.append(''.join(f'[v{i}]' for i in range(n)) + f'concat=n={n}:v=1:a=0[cut]')
+            g.append(''.join(f'[v{i}]' for i in range(first, end)) + f'concat=n={end - first}:v=1:a=0[cut]')
             last = 'cut'
-        k = n
-        cards = []
-        note = intro(s, clips)
-        if s['title'] or note:
-            cards.append((s['title'] or note, s['subtitle'] if s['title'] else '', {'note': note} if s['title'] else {'plain': True}, 0.5, min(3.5, total - 0.5)))
-        if s['end']:
-            cards.append((s['end'], '', {'middle': True}, max(0, total - 3.5), min(3.5, total)))
-        at = 0
-        for c in clips:
-            if c['caption']:
-                cards.append((c['caption'], '', {'caption': True}, at, c['length']))
-            at += c['length']
-        for big, small, style, at, long in cards:
-            card(tmp / f'{k}.png', big, small, **style)
+        k = end - first + early
+        for j, (top, small, style, at, long) in enumerate(cards):
+            if not starts[first] <= at * fps + .01 < starts[end]:
+                continue
+            at -= starts[first] / fps
+            card(tmp / f'card{j}.png', top, small, **style)
             soft = min(0.4, long / 4)
-            args += ['-loop', '1', '-framerate', fps, '-t', f'{long:.3f}', '-i', tmp / f'{k}.png']
+            args += ['-loop', '1', '-framerate', fps, '-t', f'{long:.3f}', '-i', tmp / f'card{j}.png']
             g.append(f'[{k}:v]scale={W}:{H},format=rgba,fade=t=in:d={soft:.3f}:alpha=1,'
                      f'fade=t=out:st={long - soft:.3f}:d={soft:.3f}:alpha=1,'
                      f'setpts=PTS+{at:.3f}/TB[t{k}]')
             g.append(f'[{last}][t{k}]overlay=eof_action=pass[o{k}]')
             last, k = f'o{k}', k + 1
-        g.append(f'[{last}]fade=t=in:d=0.5,fade=t=out:st={max(0, total - .8):.3f}:d=0.8,format=yuv420p[pic]')
+        frames = starts[end] - starts[first]
+        ends = ('fade=t=in:d=0.5,' if first == 0 else '') + (f'fade=t=out:st={max(0, frames / fps - .8):.3f}:d=0.8,' if end == n else '')
+        g.append(f'[{last}]{ends}fps={fps},tpad=stop_mode=clone:stop=4,format=yuv420p[pic]')
+        g.append(f'[pic]split={len(kinds)}' + ''.join(f'[p{i}]' for i in range(len(kinds))))
+        outs = []
+        for i, kind in enumerate(kinds):
+            if kind == 'whatsapp':
+                g.append(f'[p{i}]scale=1280:720{f",framestep={step}" if step > 1 else ""}[q{i}]')
+                enc = ['-preset', 'fast', '-b:v', f'{rate}k', '-maxrate', f'{rate}k', '-bufsize', f'{rate}k']
+            else:
+                g.append(f'[p{i}]null[q{i}]')
+                enc = ['-preset', 'ultrafast', '-crf', '28'] if a.draft else ['-preset', 'fast', '-crf', '20', '-maxrate', '20M', '-bufsize', '40M']
+            outs += ['-map', f'[q{i}]', '-c:v', 'libx264', *enc, '-frames:v', frames // (step if kind == 'whatsapp' else 1), '-map_metadata', '-1', tmp / f'{kind}{number}.mp4']
+        if s['sound']:
+            outs += ['-map', '[cam]', '-c:a', 'pcm_s16le', tmp / f'sound{number}.wav']
+        most = frames // (step if kinds[0] == 'whatsapp' else 1)
+        run_telling([tool('ffmpeg'), '-v', 'error', '-y', *args, '-filter_complex', ';'.join(g), *outs], lambda done: tell(frames * min(1, done / most)))
 
-        sounds = []
+    with tempfile.TemporaryDirectory(prefix='clip_creator_') as tmp:
+        tmp = Path(tmp)
+        runs = in_pieces([c['length'] for c in clips])
+        print(f'Building {round(total, 1):g} seconds from {n} moment{"s" * (n > 1)}...', flush=True)
+        with Progress(starts[-1]) as far:
+            for number, (first, end) in enumerate(runs):
+                piece(number, first, end, tmp, lambda done: far(starts[first] + done))
+                for i in range(first, end - 1):             # the last one is wanted again by the next piece
+                    (tmp / f'photo{i}.png').unlink(missing_ok=True)
+                far(starts[end])
+
+        def joined(name, ending, lengths):
+            """All the pieces, one after another."""
+            text = ''.join(f"file '{name}{i}.{ending}'\nduration {long:.6f}\n" for i, long in enumerate(lengths))
+            (tmp / f'{name}.txt').write_text(text, encoding='utf-8')
+            return ['-f', 'concat', '-i', tmp / f'{name}.txt']
+        lengths = [(starts[end] - starts[first]) / fps for first, end in runs]
+        args, g, sounds, k = [], [], [], len(kinds)
+        for kind in kinds:
+            args += joined(kind, 'mp4', lengths)
         if s['music'] != 'none':
             m = s['music']
             if m in TUNES:
@@ -664,37 +780,22 @@ def make(a):
             args += ['-stream_loop', '-1', '-ss', f'{s["music start"]:.3f}', '-i', m]
             g.append(f'[{k}:a:0]aresample=44100,aformat=channel_layouts=stereo,atrim=duration={total:.3f},volume=0.8[mus]')
             sounds.append('[mus]')
+            k += 1
         if s['sound']:
-            g.append(f'[cam]volume={s["sound"]:.2f}[camq]')
+            args += joined('sound', 'wav', lengths)
+            g.append(f'[{k}:a:0]volume={s["sound"]:.2f}[camq]')
             sounds.append('[camq]')
         if sounds:
             mix = f'{"".join(sounds)}amix=inputs={len(sounds)}:duration=first:normalize=0,' if len(sounds) > 1 else sounds[0]
             g.append(f'{mix}loudnorm=I=-14:TP=-1.5:LRA=11,aresample=44100,'
-                     f'afade=t=in:d=0.3,afade=t=out:st={max(0, total - 1.5):.3f}:d=1.5[snd]')
-
-        kinds = ['draft'] if a.draft else list(dict.fromkeys(s['for']))
-        N = len(kinds)
-        g.append(f'[pic]split={N}' + ''.join(f'[p{i}]' for i in range(N)))
-        if sounds:
-            g.append(f'[snd]asplit={N}' + ''.join(f'[s{i}]' for i in range(N)))
+                     f'afade=t=in:d=0.3,afade=t=out:st={max(0, total - 1.5):.3f}:d=1.5,atrim=duration={total:.3f},asplit={len(kinds)}' + ''.join(f'[s{i}]' for i in range(len(kinds))))
         outs, names = [], []
         for i, kind in enumerate(kinds):
-            if kind == 'whatsapp':
-                g.append(f'[p{i}]scale=1280:720,fps={min(fps, 30)}[q{i}]')
-                rate = min(4000, int(15 * 8 * 1000 / total) - 140)      # aim to stay under 16 MB
-                if rate < 300:
-                    raise Problem('This is too long for WhatsApp. Keep it under about 4 minutes.')
-                enc = ['-c:v', 'libx264', '-preset', 'fast', '-b:v', f'{rate}k', '-maxrate', f'{rate}k', '-bufsize', f'{rate}k']
-            else:
-                g.append(f'[p{i}]null[q{i}]')
-                enc = ['-c:v', 'libx264'] + (['-preset', 'ultrafast', '-crf', '28'] if a.draft else ['-preset', 'fast', '-crf', '20', '-maxrate', '20M', '-bufsize', '40M'])
-            final = free_name(outdir / f'{stem}-{kind}.mp4')
-            part = tmp / f'{kind}.mp4'
-            names.append((part, final))
-            outs += ['-map', f'[q{i}]'] + (['-map', f'[s{i}]', '-c:a', 'aac', '-b:a', '128k' if kind == 'whatsapp' else '192k'] if sounds else [])
-            outs += enc + ['-map_metadata', '-1', '-movflags', '+faststart', '-t', f'{total:.3f}', part]
-        print(f'Building {total:g} seconds from {n} moments...', flush=True)
-        run([tool('ffmpeg'), '-v', 'error', '-y', *args, '-filter_complex', ';'.join(g), *outs])
+            names.append((tmp / f'{kind}.mp4', free_name(outdir / f'{stem}-{kind}.mp4')))
+            outs += ['-map', f'{i}:v:0', '-c:v', 'copy'] + (['-map', f'[s{i}]', '-c:a', 'aac', '-b:a', '128k' if kind == 'whatsapp' else '192k'] if sounds else [])
+            outs += ['-map_metadata', '-1', '-movflags', '+faststart', names[-1][0]]
+        print('Adding the sound...' if sounds else 'Finishing...', flush=True)
+        run([tool('ffmpeg'), '-v', 'error', '-y', *args, *(['-filter_complex', ';'.join(g)] if g else []), *outs])
         made = []
         for part, final in names:                       # only finished files reach your folder
             got = probe(part)['seconds']
@@ -990,6 +1091,7 @@ def main(argv=None):
         if hasattr(stream, 'reconfigure'):
             stream.reconfigure(errors='replace')
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument('--version', action='version', version=f'clip_creator {VERSION}')
     sub = p.add_subparsers(dest='cmd', required=True)
     q = sub.add_parser('scan', help='look through videos and photos and build a page to pick from')
     q.add_argument('folder', help='the folder your videos and photos are in')

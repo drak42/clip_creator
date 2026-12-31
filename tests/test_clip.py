@@ -172,6 +172,14 @@ class Clip(unittest.TestCase):
         heads = {re.sub(r'[^a-z0-9 -]', '', h.lower()).replace(' ', '-') for h in re.findall(r'^#+ (.+)$', guide, re.M)}
         self.assertEqual(set(re.findall(r'\]\(#([^)]+)\)', guide)) - heads, set())      # no broken links
 
+    def test_version(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), self.assertRaises(SystemExit):
+            clip.main(['--version'])
+        self.assertEqual(out.getvalue().strip(), f'clip_creator {clip.VERSION}')
+        changes = (Path(clip.__file__).parent / 'CHANGELOG.md').read_text(encoding='utf-8')
+        self.assertEqual(re.findall(r'^## ([0-9.]+) ', changes, re.M)[0], clip.VERSION)          # the newest is first
+
     def test_running_order(self):
         names = ['GP013885.MP4', 'b.mp4', 'GOPR3885.MP4', 'GX020007.MP4', 'GP103885.MP4', 'a.mp4', 'GX010007.MP4']
         self.assertEqual([p.name for p in sorted(map(Path, names), key=clip.running_order)],
@@ -545,6 +553,45 @@ class Clip(unittest.TestCase):
         clip.main(['make', p, '--out', str(out), '--draft'])
         clip.main(['make', p, '--out', str(out), '--draft'])
         self.assertTrue((out / 'full-draft-2.mp4').is_file())      # never overwrites
+
+    def test_in_pieces(self):
+        self.assertEqual(clip.in_pieces([4] * 3), [(0, 3)])
+        self.assertEqual(clip.in_pieces([4] * 18), [(0, 8), (8, 16), (16, 18)])
+        self.assertEqual(clip.in_pieces([4] * 16 + [1]), [(0, 8), (8, 17)])                 # room for the end title
+        self.assertEqual(clip.in_pieces([.25] * 40), [(0, 16), (16, 40)])
+        from PIL import Image, ImageChops, ImageStat
+        d = self.d / 'joined'
+        d.mkdir()
+        clip.run([clip.tool('ffmpeg'), '-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=640x360:r=25:d=9', '-f', 'lavfi', '-i', 'sine=d=9', '-pix_fmt', 'yuv420p', d / 'v.mp4'])
+        self.picture_file(d / 'p.jpg', (600, 800))
+        rows = ['v.mp4 | 0 | 1.13', 'v.mp4 | 2 | 0.97 | zoom | Hello', 'p.jpg | 0:00 | 1.21', 'v.mp4 | 4 | 1 | replay', 'v.mp4 | 6.5 | 1.07 | fast', 'p.jpg | 0:00 | 1.4', 'v.mp4 | 1 | 1.3']
+        real = clip.in_pieces
+        for change in ('mix', 'cut'):
+            (d / f'{change}.txt').write_text(f'title: T\nend: E\nsound: 50\nlook: plain\ntransition: {change}\n' + '\n'.join(rows), encoding='utf-8')
+            frames = []
+            for most in (99, 2):
+                with mock.patch.object(clip, 'in_pieces', lambda lengths: real(lengths, most, 1)):
+                    made = clip.make(argparse.Namespace(plan=str(d / f'{change}.txt'), out=None, draft=True))[0]
+                to = d / f'{change}{most}'
+                to.mkdir()
+                clip.run([clip.tool('ffmpeg'), '-v', 'error', '-i', made, '-fps_mode', 'passthrough', '-vf', 'scale=240:-2', to / '%04d.png'])
+                frames.append(sorted(to.iterdir()))
+                times = clip.run([clip.tool('ffprobe'), '-v', 'error', '-select_streams', 'v', '-show_entries', 'frame=pts_time', '-of', 'csv=p=0', made]).replace(',', ' ').split()
+                gaps = [float(y) - float(x) for x, y in zip(times, times[1:])]
+                self.assertTrue(all(abs(g - .04) < .002 for g in gaps), (change, most, [(i, g) for i, g in enumerate(gaps) if abs(g - .04) >= .002]))
+            self.assertEqual(len(frames[0]), len(frames[1]))
+            for x, y in zip(*frames):                           # joined pieces show the same as a clip built in one go
+                with Image.open(x) as one, Image.open(y) as two:
+                    self.assertLess(max(ImageStat.Stat(ImageChops.difference(one.convert('RGB'), two.convert('RGB'))).mean), 4, (change, y.name))
+
+    def test_progress(self):
+        said, now = io.StringIO(), [0]
+        with contextlib.redirect_stdout(said), mock.patch.object(clip.time, 'monotonic', lambda: now[0]), clip.Progress(200, 'pictures') as far:
+            for done, at in ((10, 5), (50, 60), (51, 60.5), (190, 228), (200, 240)):
+                now[0] = at
+                far(done)
+        self.assertEqual([x.rstrip() for x in said.getvalue().split('\r')], ['', '  10/200 pictures, 5%', '  50/200 pictures, 25%, about 3 minutes left',
+                                                                          '  190/200 pictures, 95%, less than a minute left', '  200/200 pictures, 100%'])
 
     def test_odd_names(self):
         d = self.d / 'odd' / "it's a día, 100% [x]"

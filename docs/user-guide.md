@@ -394,9 +394,13 @@ Lines that start with `#` are ignored. If `folder` or `music` isn't a full path,
 - 3 to 5 seconds suits most moments. Give a big moment, such as a rollover, 6 to 10.
 - Start a second or two before the action.
 - Use `--draft` until the cuts are right. It is much faster.
+- While it works, a percentage shows how far it is, with a rough guess of the time left.
+- Long clips are built a few moments at a time and then joined, so they don't need more memory than short ones. While building, they need free disk space of about twice the size of the finished clip.
 - Before you share a clip, look for faces, house numbers and number plates.
 
 ## If something goes wrong
+
+If you report a problem, say which version you have. It is in the app's title bar and at the top of the menu, or run `.venv/bin/python clip.py --version`.
 
 | Message or problem | What to do |
 |---|---|
@@ -411,4 +415,4 @@ Lines that start with `#` are ignored. If `folder` or `music` isn't a full path,
 | `… is a HEIC photo, which needs one more part` | Run `.venv/bin/pip install -r requirements.txt` again, or press **Set up** in the app. |
 | Photos aren't used in a watch folder | Check `log.txt` in `clips`. They need `clips: one`, and with `photos: some` they wait for videos. |
 | No date or place is shown | The videos may not have them. Type your own. |
-| Building is slow | A full-quality clip can take several minutes. Check it with `--draft` first. |
+| Building is slow | A full-quality clip can take several minutes, and a long one much more. The percentage shows how far it is. Check it with `--draft` first. |

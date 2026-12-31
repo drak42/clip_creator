@@ -20,8 +20,9 @@ with tempfile.TemporaryDirectory() as t:
     root.geometry('+40+40')
     root.attributes('-topmost', True)
 
-    def shot(name, status, text):
+    def shot(name, status, text, far=0):
         a.status.set(status)
+        a.bar['value'] = far
         a.log.configure(state='normal')
         a.log.delete('1.0', 'end')
         a.say(text)
@@ -38,14 +39,15 @@ with tempfile.TemporaryDirectory() as t:
     a.videos.set('~/Movies/GoPro Footage')
     a.star.set('rc cars')
     a.page_folder.set('work')
-    shot('app-pick', 'Done', 'Looking through the videos\n6 videos, 48 pictures to take\n  48/48\n  looked at 48/48 pictures for rc cars\n')
+    shot('app-pick', 'Done', 'Looking through the videos\n6 videos, 48 pictures to take\n  48/48 pictures, 100%\n  looked at 48/48 pictures for rc cars\n', 100)
     a.tabs.select(1)
-    shot('app-build', 'Ready', '')
+    for b in a.buttons:
+        b.configure(state='disabled')
+    a.stop_button.configure(state='normal')         # as it is while something is running
+    shot('app-build', 'Building the clip: 42%, about 3 minutes left',
+         'Building the clip\nChecking 6 files...\nBuilding 60 seconds from 15 moments...\n  42%, about 3 minutes left\n', 42)
     a.tabs.select(2)
     a.home.set('~/Movies/ClipDrop')
     a.fill({'focus': 'rc cars', 'length': '40', 'title': 'River crawl', 'subtitle': 'Bush tracks and rocks', 'date': 'auto', 'place': 'auto', 'music': 'driving', 'look': 'film', 'transition': 'mix'})
-    for b in a.buttons:
-        b.configure(state='disabled')
-    a.stop_button.configure(state='normal')         # as it is while watching
     shot('app-watch', 'Watching...', 'Watching\nCopy videos and photos into ~/Movies/ClipDrop\nClips will appear in ~/Movies/ClipDrop/clips. Press Stop when you have finished.\n')
     root.destroy()

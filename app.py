@@ -3,7 +3,7 @@
 
 Start it with: python3 app.py   (or double-click app.command on a Mac, app.bat on Windows)
 """
-import io, os, queue, signal, subprocess, sys, threading, time, webbrowser
+import io, os, queue, re, signal, subprocess, sys, threading, time, webbrowser
 from pathlib import Path
 try:
     import tkinter as tk
@@ -33,7 +33,7 @@ class App:
         self.root, self.job, self.steps, self.lines, self.loaded = root, None, [], queue.Queue(), None
         self.over = self.stopping = False
         last = menu.recall()
-        root.title('clip_creator')
+        root.title(f'clip_creator {clip.VERSION}')
         root.minsize(720, 640)
         if root.tk.call('tk', 'windowingsystem') == 'x11':
             ttk.Style().theme_use('clam')            # the plain Linux one looks very old
@@ -50,7 +50,7 @@ class App:
         low = ttk.Frame(root)
         low.grid(row=1, column=0, sticky='nsew', padx=12, pady=(0, 12))
         low.columnconfigure(0, weight=1)
-        low.rowconfigure(1, weight=1)
+        low.rowconfigure(2, weight=1)
         self.status = tk.StringVar(value='Ready')
         ttk.Label(low, textvariable=self.status).grid(row=0, column=0, sticky='w')
         self.stop_button = ttk.Button(low, text='Stop', command=self.stop, state='disabled')
@@ -60,7 +60,9 @@ class App:
         self.buttons.append(b)
         ttk.Button(low, text='Guide', command=lambda: menu.show(menu.HERE / 'docs' / 'app.md')).grid(row=0, column=3, padx=(6, 0))
         self.log = tk.Text(low, height=9, wrap='word', state='disabled', relief='flat', padx=8, pady=6, bg='#14181d', fg='#dfe4ea')
-        self.log.grid(row=1, column=0, columnspan=4, sticky='nsew', pady=(6, 0))
+        self.log.grid(row=2, column=0, columnspan=4, sticky='nsew', pady=(6, 0))
+        self.bar = ttk.Progressbar(low, maximum=100)
+        self.bar.grid(row=1, column=0, columnspan=4, sticky='ew', pady=(6, 0))
         root.after(100, self.poll)
 
     # ---- building the window
@@ -241,7 +243,9 @@ class App:
 
     def next(self):
         name, command = self.steps.pop(0)
+        self.doing = name
         self.status.set(name + '...')
+        self.bar['value'] = 0
         self.say(f'\n{name}\n')
         extra = {'creationflags': subprocess.CREATE_NO_WINDOW} if os.name == 'nt' else {'start_new_session': True}
         try:
@@ -272,6 +276,10 @@ class App:
                     else:
                         self.finish(got == 0)
                     continue
+                far = re.match(r'\s+(?:\d+/\d+ \w+, )?(\d+)%(.*)', got)
+                if far and not self.stopping:
+                    self.bar['value'] = int(far[1])
+                    self.status.set(f'{self.doing}: {far[1]}%{far[2].rstrip()}')
                 self.say(got.rstrip('\r\n') + ('' if got.endswith('\r') else '\n'), self.over)
                 self.over = got.endswith('\r')      # the next line replaces this one, as in a terminal
         except queue.Empty:
@@ -280,6 +288,7 @@ class App:
 
     def finish(self, worked):
         self.steps, self.over = [], False
+        self.bar['value'] = 100 if worked and not self.stopping else 0
         self.status.set('Stopped' if self.stopping else 'Done' if worked else 'That did not work. The reason is below.')
         for b in self.buttons:
             b.configure(state='normal')

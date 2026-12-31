@@ -27,6 +27,8 @@ Guides: [the app](docs/app.md), [the menu](docs/menu.md), [commands and settings
 
 ## Set up
 
+Download the [latest release](https://github.com/drak42/clip_creator/releases/latest): choose **Source code (zip)** and unpack it. [What changed](CHANGELOG.md) lists each version.
+
 You need Python 3.10 or newer, and FFmpeg.
 
 | | Get FFmpeg | Set up, from this folder |
