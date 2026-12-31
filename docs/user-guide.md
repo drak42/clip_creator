@@ -257,6 +257,10 @@ Photos can go in a clip along with the videos. Each is shown for 3 seconds, with
 - JPG, PNG, WebP and iPhone HEIC photos work. Very small ones are left out.
 - `slow`, `fast` and `replay` don't apply to photos.
 
+## Upright videos
+
+Videos that aren't widescreen, such as those from a phone held upright, are shown whole over a blurred, darker copy of themselves. This is the same as for photos, and happens by itself.
+
 ## Effects
 
 **Looks** change the colours of the whole clip. The page shows each one on one of your own pictures.

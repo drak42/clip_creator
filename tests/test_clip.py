@@ -152,8 +152,8 @@ class Clip(unittest.TestCase):
         clip.main(['make', self.plan('music: none\nlook: plain\ntransition: mix\ntall.mp4 | 0 | 2 | zoom\ntall.mp4 | 1 | 1 | replay', 'fx.txt'), '--out', str(self.d / 'fx'), '--draft'])
         v = self.d / 'fx' / 'fx-draft.mp4'
         self.assertAlmostEqual(clip.probe(v)['seconds'], 5, delta=.1)
-        # tall.mp4 has black bars each side; zooming in makes them narrower
-        bar = lambda im: next(x for x in range(480) if sum(im.getpixel((x, 270))) > 60)
+        # tall.mp4 has a darker, blurred copy each side; zooming in makes that narrower
+        bar = lambda im: next(x for x in range(480) if max(im.getpixel((x, 270))) > 160)
         self.assertGreater(bar(self.picture(v, .6)), bar(self.picture(v, 1.9)) + 5)
 
     def test_guide_covers_everything(self):
@@ -260,6 +260,21 @@ class Clip(unittest.TestCase):
                 clip.make(argparse.Namespace(plan=str(d / 'bad.txt'), out=None, draft=True))
         self.assertRaisesRegex(clip.Problem, 'Photo not found', clip.read_plan, self.plan('gone.jpg | 0 | 1'))
         self.assertRaises(clip.Problem, clip.read_plan, self.plan('photo zoom: maybe\ntall.mp4 | 0 | 1'))
+
+    def test_upright_videos(self):
+        d = self.d / 'upright'
+        d.mkdir()
+        ff = [clip.tool('ffmpeg'), '-v', 'error']
+        for name, size in (('tall', '360x640'), ('side', '640x360')):
+            clip.run([*ff, '-f', 'lavfi', '-i', f'color=0xC02020:s={size}:r=25:d=2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', d / f'{name}.mp4'])
+        clip.run([*ff, '-display_rotation', '90', '-i', d / 'side.mp4', '-c', 'copy', d / 'turned.mp4'])       # as phones save them
+        self.assertEqual([clip.probe(d / f'{n}.mp4')['wide'] for n in ('tall', 'side', 'turned')], [False, True, False])
+        for n in ('tall', 'turned'):
+            made = clip.make(argparse.Namespace(plan=self.plan(f'folder: upright\nmusic: none\nlook: plain\n{n}.mp4 | 0 | 2', f'{n}up.txt'), out=str(d), draft=True))[0]
+            im = self.picture(made, 1)
+            middle, side = im.getpixel((480, 270)), im.getpixel((60, 270))
+            self.assertTrue(abs(middle[0] - 0xc0) < 14 and middle[1] < 50, (n, middle))
+            self.assertTrue(abs(side[0] - 0x60) < 20 and side[1] < 40, (n, side))         # half as bright, not black
 
     def test_photo_details(self):
         from datetime import date

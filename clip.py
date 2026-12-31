@@ -76,14 +76,18 @@ def probe(path):
         except photos.Unreadable as e:
             raise Problem(str(e))
         return {'photo': True, 'seconds': 0, 'fps': 0, 'hdr': False, 'audio': False}
-    d = json.loads(run([tool('ffprobe'), '-v', 'error', '-show_entries', 'format=duration:stream=codec_type,avg_frame_rate,color_transfer',
+    d = json.loads(run([tool('ffprobe'), '-v', 'error', '-show_entries', 'format=duration:stream=codec_type,avg_frame_rate,color_transfer,width,height:stream_side_data=rotation:stream_tags=rotate',
                         '-of', 'json', path]))
     v = [s for s in d.get('streams', []) if s['codec_type'] == 'video']
     if not v or 'duration' not in d.get('format', {}):
         raise Problem(f'No video found in {path}')
     n, _, m = v[0]['avg_frame_rate'].partition('/')
     fps = float(n) / float(m or 1) if float(m or 1) else 0
-    return {'seconds': float(d['format']['duration']), 'fps': fps or 30, 'hdr': v[0].get('color_transfer') in ('arib-std-b67', 'smpte2084'),
+    turned = [x.get('rotation', 0) for x in v[0].get('side_data_list', [])] + [v[0].get('tags', {}).get('rotate', 0)]
+    w, h = v[0].get('width') or 16, v[0].get('height') or 9
+    if any(round(float(x)) % 180 for x in turned):          # phones save an upright video on its side, with a note to turn it
+        w, h = h, w
+    return {'seconds': float(d['format']['duration']), 'fps': fps or 30, 'wide': .98 < w / h / (16 / 9) < 1.02, 'hdr': v[0].get('color_transfer') in ('arib-std-b67', 'smpte2084'),
             'audio': any(s['codec_type'] == 'audio' for s in d['streams'])}
 
 
@@ -94,6 +98,13 @@ def sdr():
         print('This FFmpeg can\'t convert HDR video, so colours from some phones may look dull.', flush=True)
         return ''
     return ',zscale=t=linear:npl=203,format=gbrpf32le,zscale=p=bt709,tonemap=mobius:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p'
+
+
+def backdrop(i, W, H):
+    """Filters that put a video of another shape over a blurred, darker copy of itself, as photos.frame() does."""
+    half = "lutyuv=y='16+(val-16)/2':u='128+(val-128)/2':v='128+(val-128)/2'"
+    return (f'format=yuv420p,setsar=1,split[f{i}][b{i}];[b{i}]scale=240:136:force_original_aspect_ratio=increase,crop=240:136,gblur=sigma=6,'
+            f'scale={W}:{H}:flags=bicubic,setsar=1,{half}[c{i}];[c{i}][f{i}]overlay=(W-w)/2:(H-h)/2')
 
 
 def when_where(path):
@@ -600,7 +611,7 @@ def make(a):
             zoom = (f',scale={W * big}:{H * big},zoompan=z=\'1+0.15*min(1,on/{long * fps:.1f})\':x=\'iw/2-iw/zoom/2\':y=\'ih/2-ih/zoom/2\''
                     f':d=1:s={W}x{H}:fps={fps}' if c['zoom'] else '')
             g.append(f'[{i}:v:0]setpts=(PTS-STARTPTS)/{c["speed"]},scale={W}:{H}:force_original_aspect_ratio=decrease{sdr() if info[c["path"]]["hdr"] else ""},'
-                     f'pad={W}:{H}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={fps}{zoom},{LOOKS[s["look"]]},format=yuv420p,'
+                     f'{f"pad={W}:{H}:(ow-iw)/2:(oh-ih)/2" if info[c["path"]]["wide"] else backdrop(i, W, H)},setsar=1,fps={fps}{zoom},{LOOKS[s["look"]]},format=yuv420p,'
                      f'tpad=stop_mode=clone:stop_duration=2,trim=duration={long:.3f},setpts=PTS-STARTPTS,settb=AVTB[v{i}]')
             if s['sound']:
                 if info[c['path']]['audio'] and c['speed'] == 1:
