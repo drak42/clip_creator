@@ -35,7 +35,7 @@ Type a number and press Enter.
 ## Have clips made for you
 
 1. Choose **3** and give it a folder. Any folder will do, and a new one is made if it isn't there.
-2. Answer the questions about length, words, music, look and effects. They are saved in `clip.txt` in that folder. To change them later, choose **4**.
+2. Answer the questions about length, words, date and place, music, look and effects. They are saved in `clip.txt` in that folder. To change them later, choose **4**.
 3. Choose **Keep watching** and copy videos in, or make a clip straight away from what is already there.
 
 Clips appear in the `clips` folder inside it. Press Ctrl+C to stop watching.

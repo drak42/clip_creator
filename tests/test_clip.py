@@ -1,9 +1,9 @@
 """Run with: python3 tests/test_clip.py   (makes tiny test videos; needs FFmpeg and Pillow)"""
-import contextlib, io, json, os, re, shutil, sys, tempfile, threading, time, unittest
+import argparse, contextlib, io, json, os, re, shutil, struct, sys, tempfile, threading, time, unittest
 from pathlib import Path
 from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-import clip, focus
+import clip, focus, filmed
 
 
 class Clip(unittest.TestCase):
@@ -240,6 +240,81 @@ class Clip(unittest.TestCase):
                 self.assertEqual(made.call_count, 3)
                 self.assertIn('odd characters', (d / 'clips' / 'log.txt').read_text(encoding='utf-8'))
         self.assertEqual({p.relative_to(d).as_posix() for p in clip.videos(d)} & set(skipped), {'clips/old.mp4', 'other/d.mp4', 'other/in/e.mp4'})
+
+    def test_when_and_where(self):
+        from datetime import date
+        nz = {'com.apple.quicktime.location.ISO6709': '-38.2600+175.1000+050.1/', 'com.apple.quicktime.creationdate': '2026-12-31T00:30:00+1300',
+              'creation_time': '2026-12-30T11:30:00.000000Z'}
+        found = filmed.details(nz)
+        self.assertEqual(found, {'date': date(2026, 12, 31), 'place': ('Te Kuiti', 'New Zealand')})
+        self.assertEqual(filmed.line('auto', 'auto', [found]), '31 December 2026  ·  Te Kuiti, New Zealand')
+        self.assertEqual(filmed.line('none', 'My spot', [found]), 'My spot')
+        self.assertEqual(filmed.details({'creation_time': '2024-03-19T23:30:44.000000Z'}, gopro=True)['date'], date(2024, 3, 19))
+        for bad in ({}, {'location': '+00.0000+000.0000/'}, {'location': '-40.0+160.0/'}, {'location': '+95.0+010.0/'}, {'location': 'rubbish'},
+                    {'creation_time': '1904-01-01T00:00:00Z'}, {'creation_time': 'x'}, {'creation_time': '2990-01-01T00:00:00Z'}):
+            self.assertEqual(filmed.details(bad), {'date': None, 'place': None}, bad)
+        self.assertIsNone(filmed.details({'creation_time': '2015-01-01T00:01:00Z'}, gopro=True)['date'])      # its clock was never set
+        a, b, c = date(2026, 12, 30), date(2026, 12, 31), date(2027, 1, 2)
+        self.assertEqual([filmed.dates(x) for x in ([a, a], [b, a], [c, a], [date(2026, 11, 2), a])],
+                         ['30 December 2026', '30–31 December 2026', '30 December 2026 – 2 January 2027', '2 November – 30 December 2026'])
+        self.assertEqual(filmed.places([('A', 'X'), ('Near B', 'X'), ('A', 'X')]), 'A and near B, X')
+        self.assertEqual(filmed.places([('A', 'X'), ('B', 'Y'), ('C', 'Y')]), 'A, B and 1 more')
+
+    def test_gopro_gps(self):
+        def item(key, kind, size, body):
+            return key + kind + bytes([size]) + struct.pack('>H', len(body) // size) + body + bytes(-len(body) % 4)
+
+        def track(*rows):
+            strm = b''.join(rows)
+            devc = item(b'STRM', b'\0', 1, strm)
+            return item(b'DEVC', b'\0', 1, devc)
+        old = lambda fix: track(item(b'GPSF', b'L', 4, struct.pack('>I', fix)), item(b'GPSU', b'U', 16, b'261230113000.000'),
+                                item(b'SCAL', b'l', 4, struct.pack('>5i', 10**7, 10**7, 1000, 1000, 100)),
+                                item(b'GPS5', b'l', 20, struct.pack('>5i', -382600000, 1751000000, 0, 0, 0)))
+        lat, lon, when = filmed.gps_track(old(3))
+        self.assertEqual((lat, lon, when.isoformat()), (-38.26, 175.1, '2026-12-30T11:30:00+00:00'))
+        self.assertIsNone(filmed.gps_track(old(0)))
+        new = track(item(b'SCAL', b'l', 4, struct.pack('>9i', 10**7, 10**7, 1000, 1000, 100, 1, 1000, 100, 1)),
+                    item(b'GPS9', b'?', 32, struct.pack('>7i2H', -382600000, 1751000000, 0, 0, 0, 9860, 41400000, 100, 3)))
+        self.assertEqual(filmed.gps_track(new)[2].isoformat(), '2026-12-30T11:30:00+00:00')
+        for n in range(0, len(new), 7):                             # a damaged file must not stop anything
+            filmed.gps_track(new[:n]), filmed.gps_track(new[n:])
+
+    def test_hdr(self):
+        from PIL import Image
+        if not clip.sdr():
+            self.skipTest('this FFmpeg has no zscale')
+        d = self.d / 'hdr'
+        d.mkdir()
+        orange = 'color=0xE07020:s=640x360:r=25:d=2,format=yuv420p,setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv'
+        clip.run([clip.tool('ffmpeg'), '-v', 'error', '-f', 'lavfi', '-i', orange + ',zscale=t=linear:npl=203,format=gbrpf32le,'
+                  'zscale=t=arib-std-b67:p=bt2020:m=bt2020nc:r=tv:npl=203,format=yuv420p', '-c:v', 'libx264', '-color_trc', 'arib-std-b67',
+                  '-color_primaries', 'bt2020', '-colorspace', 'bt2020nc', d / 'phone.mp4'])
+        self.assertTrue(clip.probe(d / 'phone.mp4')['hdr'])
+        (d / 'p.txt').write_text('music: none\nlook: plain\n\nphone.mp4 | 0:00 | 2\n', encoding='utf-8')
+        made = clip.make(argparse.Namespace(plan=str(d / 'p.txt'), out=None, draft=True))[0]
+        clip.run([clip.tool('ffmpeg'), '-v', 'error', '-ss', '1', '-i', made, '-frames:v', '1', d / 'f.png'])
+        r, g, b = Image.open(d / 'f.png').convert('RGB').getpixel((480, 270))
+        self.assertTrue(abs(r - 0xE0) < 26 and abs(g - 0x70) < 26 and abs(b - 0x20) < 30, (r, g, b))
+        self.assertFalse(clip.probe(made)['hdr'])
+
+    def test_intro(self):
+        d = self.d / 'intro'
+        d.mkdir()
+        clip.run([clip.tool('ffmpeg'), '-v', 'error', '-i', self.d / 'tall.mp4', '-c', 'copy', '-metadata', 'location=-38.2600+175.1000/',
+                  '-metadata', 'creation_time=2026-03-19T00:30:00Z', d / 'here.mp4'])
+        out, drawn = io.StringIO(), []
+        real = clip.card
+        for n, top in enumerate(('title: T\nsubtitle: S\n', '')):
+            (d / f'p{n}.txt').write_text(top + 'date: auto\nplace: auto\nmusic: none\n\nhere.mp4 | 0:00 | 2\n', encoding='utf-8')
+            with contextlib.redirect_stdout(out), mock.patch.object(clip, 'card', lambda *a, **k: drawn.append((a[1:], k)) or real(*a, **k)):
+                made = clip.make(argparse.Namespace(plan=str(d / f'p{n}.txt'), out=None, draft=True))
+        text = '19 March 2026  ·  Te Kuiti, New Zealand'
+        self.assertEqual(drawn, [(('T', 'S'), {'note': text}), ((text, ''), {'plain': True})])
+        self.assertIn('On the intro: ' + text, out.getvalue())
+        tags = clip.run([clip.tool('ffprobe'), '-v', 'error', '-show_entries', 'format_tags:stream_tags', '-of', 'json', made[0]])
+        self.assertNotIn('175', tags)                               # the exact spot never goes in the finished clip
+        self.assertNotIn('2026', tags)
 
     def test_watch_focus(self):
         d = self.folder('w2', 'focus: horses , ,person', 'tall.mp4', 'with sound.mp4')

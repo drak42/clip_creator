@@ -2,7 +2,7 @@
 
 [![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-support-FFDD00?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/drak42)
 
-Turns a folder of long videos into a short clip for YouTube or WhatsApp, with titles, music and effects.
+Turns a folder of long videos into a short clip for YouTube or WhatsApp, with titles, music and effects. It can also show when and where the videos were filmed.
 Your original videos are only read, never changed.
 
 ![A short clip made with it](docs/media/demo.gif)
@@ -102,6 +102,7 @@ Each moment is: video, start time, seconds in the finished clip, then an effect 
 | `music start` | where in your music file to start, such as `0:45` |
 | `sound` | how loud the camera's own sound is, 0 to 100. It starts at 0 because cameras pick up people talking |
 | `look` | `vivid`, `plain`, `film`, `warm`, `cool`, `vintage` or `black and white` |
+| `date`, `place` | `auto` shows when and where the videos were filmed at the start, if they say. Or type your own |
 | `transition` | how one moment changes to the next: `cut`, `fade`, `black`, `white`, `wipe`, `slide`, `circle` or `mix` |
 | `effect` | for every moment without its own: `none`, `zoom`, `slow`, `fast` or `slow zoom` |
 | `for` | `youtube` (1080p), `whatsapp` (720p, aims for under 16 MB), or both |
@@ -125,6 +126,10 @@ The same tests run on Linux, Windows and macOS each time changes are pushed.
 ## Support
 
 clip_creator is free and open source. If you like it, you can [buy me a coffee](https://buymeacoffee.com/drak42) ☕. Bug reports and ideas are just as welcome: [open an issue](https://github.com/drak42/clip_creator/issues).
+
+## Thanks
+
+Town names are from [GeoNames](https://www.geonames.org), used under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), with parts of towns and unused details left out.
 
 ## Licence
 

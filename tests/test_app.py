@@ -76,12 +76,12 @@ class Window(unittest.TestCase):
     def test_watch(self):
         w = self.d / 'Drop'
         self.a.home.set(str(w))
-        self.a.fill({'focus': 'rc cars', 'length': '30', 'moment': '5', 'clips': 'each', 'title': 'Trail | day: 1', 'music': 'driving',
+        self.a.fill({'focus': 'rc cars', 'length': '30', 'moment': '5', 'clips': 'each', 'title': 'Trail | day: 1', 'music': 'driving', 'date': 'auto', 'place': 'Woodhill Forest',
                      'look': 'black and white', 'transition': 'mix', 'effect': 'slow zoom', 'for': 'whatsapp, youtube'})
         self.assertEqual(self.ran(lambda: self.a.watch('--once', '--redo')), ['watch', str(w), '--once', '--redo'])
         self.assertEqual(self.ran(self.a.watch), ['watch', str(w)])
         got = clip.read_request(w / 'clip.txt')
-        want = {'focus': 'rc cars', 'length': 30, 'moment': 5, 'clips': 'each', 'title': 'Trail | day: 1', 'end': 'Thanks for watching', 'music': 'driving',
+        want = {'focus': 'rc cars', 'length': 30, 'moment': 5, 'clips': 'each', 'title': 'Trail | day: 1', 'end': 'Thanks for watching', 'music': 'driving', 'date': 'auto', 'place': 'Woodhill Forest',
                 'look': 'black and white', 'transition': 'mix', 'effect': 'slow zoom', 'for': 'youtube whatsapp'}
         self.assertEqual({k: got[k] for k in want}, want)
         text = (w / 'clip.txt').read_text(encoding='utf-8')

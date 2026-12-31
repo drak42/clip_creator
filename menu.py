@@ -14,6 +14,7 @@ PYTHON = HERE / '.venv' / ('Scripts/python.exe' if os.name == 'nt' else 'bin/pyt
 CHANGES = {'cut': 'straight cut', 'fade': 'fade into each other', 'black': 'fade through black', 'white': 'flash of white',
            'wipe': 'wipe', 'slide': 'slide', 'circle': 'opening circle', 'mix': 'a mix'}
 EFFECTS = {'none': 'no effect', 'zoom': 'slow zoom in', 'slow': 'slow motion', 'slow zoom': 'slow motion and zoom', 'fast': 'double speed'}
+DETAILS = {'none': 'No', 'auto': 'Yes, from the videos'}
 TARGETS = {'youtube': 'YouTube', 'whatsapp': 'WhatsApp', 'youtube whatsapp': 'both'}
 
 
@@ -276,6 +277,11 @@ def settings(file):
     new['title'] = words('\nTitle', now['title'])
     new['subtitle'] = words('Smaller line under it', now['subtitle']) if new['title'] else ''
     new['end'] = words('End title', now['end'])
+    for k, name in (('date', 'date it was filmed'), ('place', 'place it was filmed')):
+        usual = now[k].lower() if now[k].lower() in DETAILS else 'own'
+        new[k] = pick(f'Show the {name} at the start?', {**DETAILS, 'own': 'Type my own'}, usual)
+        if new[k] == 'own':
+            new[k] = words(f'The {name}', now[k] if usual == 'own' else '') or 'none'
     own = now['music'].lower() not in (*clip.TUNES, 'none')
     music = pick('Music?', {**{k: f'{v} (made by clip_creator)' for k, v in clip.TUNES.items()}, 'file': 'A file of my own', 'none': 'No music'},
                  'file' if own else now['music'].lower())

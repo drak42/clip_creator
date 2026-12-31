@@ -9,8 +9,10 @@ Your original videos are only ever read, never changed.
 """
 import argparse, array, json, math, os, random, re, shutil, subprocess, sys, tempfile, time, wave
 from concurrent.futures import ThreadPoolExecutor
+from functools import lru_cache
 from pathlib import Path
 
+import filmed
 import focus
 
 VIDEO = {'.mp4', '.mov', '.m4v', '.mkv', '.avi', '.mts', '.webm'}
@@ -33,7 +35,7 @@ LOOKS = {       # name: FFmpeg filters
 CHANGES = {'cut': '', 'fade': 'fade', 'black': 'fadeblack', 'white': 'fadewhite', 'wipe': 'wipeleft', 'slide': 'slideleft', 'circle': 'circleopen'}
 MIX = ['fade', 'slide', 'circle', 'wipe']                 # what "mix" goes through in turn
 EFFECTS = {'none', 'zoom', 'slow', 'fast', 'slow zoom'}   # for every moment that has none of its own
-DEFAULTS = {'folder': '.', 'title': '', 'subtitle': '', 'end': '', 'music': 'auto', 'music start': '0', 'sound': '0', 'look': 'vivid', 'transition': 'cut', 'effect': 'none', 'for': 'youtube'}
+DEFAULTS = {'folder': '.', 'title': '', 'subtitle': '', 'date': 'none', 'place': 'none', 'end': '', 'music': 'auto', 'music start': '0', 'sound': '0', 'look': 'vivid', 'transition': 'cut', 'effect': 'none', 'for': 'youtube'}
 
 
 class Problem(Exception):
@@ -67,15 +69,39 @@ def run(cmd):
 
 
 def probe(path):
-    d = json.loads(run([tool('ffprobe'), '-v', 'error', '-show_entries', 'format=duration:stream=codec_type,avg_frame_rate',
+    d = json.loads(run([tool('ffprobe'), '-v', 'error', '-show_entries', 'format=duration:stream=codec_type,avg_frame_rate,color_transfer',
                         '-of', 'json', path]))
     v = [s for s in d.get('streams', []) if s['codec_type'] == 'video']
     if not v or 'duration' not in d.get('format', {}):
         raise Problem(f'No video found in {path}')
     n, _, m = v[0]['avg_frame_rate'].partition('/')
     fps = float(n) / float(m or 1) if float(m or 1) else 0
-    return {'seconds': float(d['format']['duration']), 'fps': fps or 30,
+    return {'seconds': float(d['format']['duration']), 'fps': fps or 30, 'hdr': v[0].get('color_transfer') in ('arib-std-b67', 'smpte2084'),
             'audio': any(s['codec_type'] == 'audio' for s in d['streams'])}
+
+
+@lru_cache(1)
+def sdr():
+    """Filters that turn HDR, which many phones record, into ordinary colours. Without them it looks dull."""
+    if not re.search(r' zscale .*', run([tool('ffmpeg'), '-hide_banner', '-filters'])):
+        print('This FFmpeg can\'t convert HDR video, so colours from some phones may look dull.', flush=True)
+        return ''
+    return ',zscale=t=linear:npl=203,format=gbrpf32le,zscale=p=bt709,tonemap=mobius:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p'
+
+
+def when_where(path):
+    """The date and place a video was filmed: {'date': ..., 'place': ...}, each None if the video doesn't say."""
+    try:
+        d = json.loads(run([tool('ffprobe'), '-v', 'error', '-show_entries', 'format_tags:stream=index,codec_tag_string:stream_tags=handler_name',
+                            '-of', 'json', path]))
+        tags, streams, track = d.get('format', {}).get('tags', {}), d.get('streams', []), b''
+        gps = [s['index'] for s in streams if s.get('codec_tag_string') == 'gpmd']
+        if gps and not any(tags.get(k) for k in filmed.HERE):
+            track = subprocess.run([tool('ffmpeg'), '-v', 'error', '-t', '60', '-i', str(path), '-map', f'0:{gps[0]}', '-c', 'copy', '-f', 'data', '-'],
+                                   stdin=subprocess.DEVNULL, capture_output=True).stdout
+        return filmed.details(tags, bool(gps) or any('GoPro' in s.get('tags', {}).get('handler_name', '') for s in streams), track)
+    except (Problem, OSError, ValueError):
+        return {'date': None, 'place': None}
 
 
 def clock(s):
@@ -212,7 +238,7 @@ def scan(a):
     rows = look(files, out / 'frames', a.every, a.jobs, a.focus)
     data = []
     for f, info, shots in rows:
-        data.append({'file': f.relative_to(folder).as_posix(), 'seconds': round(info, 1),
+        data.append({'file': f.relative_to(folder).as_posix(), 'seconds': round(info, 1), 'filmed': filmed.line('auto', 'auto', [when_where(f)]),
                      'shots': [{'t': round(s['t'], 1), 'img': 'frames/' + s['path'].name, 'score': s['score']} for s in shots]})
     best = sorted((s['score'] for d in data for s in d['shots']), reverse=True)
     cut = best[min(len(best) - 1, a.suggest - 1)] if best and a.suggest else 9
@@ -283,6 +309,8 @@ def check(s, base):
         s[k] = ' '.join(s[k].lower().split()) or DEFAULTS[k]
         if s[k] not in allowed:
             raise Problem(f'{k} must be one of: {", ".join(allowed)}')
+    for k in ('date', 'place'):
+        s[k] = s[k].strip() or 'none'
     try:
         s['music start'] = seconds(s['music start'] or '0')
     except ValueError:
@@ -371,27 +399,34 @@ def read_plan(path):
 
 # ---------------------------------------------------------------- titles and music
 
-def card(path, big, small='', middle=False, caption=False):
+def card(path, big, small='', note='', middle=False, caption=False, plain=False):
     Image, ImageDraw, ImageFont, *_ = pillow()
     name = next((f for f in FONTS if Path(f).is_file()), None)
     font = lambda n: ImageFont.truetype(name, n) if name else ImageFont.load_default(n)
     im = Image.new('RGBA', (1920, 1080))
     d = ImageDraw.Draw(im)
-    size = 58 if caption else 84
+    if not small:                                       # the date and place take the smaller line's spot
+        small, note = note, ''
+    size = 58 if caption or plain else 84
     while size > 30 and d.textlength(big, font(size)) > 1600:
         size -= 4
     sub = 42
     while sub > 20 and d.textlength(small, font(sub)) > 1600:
         sub -= 2
-    w = max(d.textlength(big, font(size)), d.textlength(small, font(sub)) if small else 0)
-    h = 100 if caption else 190 if small else 140
+    tiny = 36
+    while tiny > 20 and d.textlength(note, font(tiny)) > 1600:
+        tiny -= 2
+    w = max(d.textlength(big, font(size)), d.textlength(small, font(sub)) if small else 0, d.textlength(note, font(tiny)) if note else 0)
+    h = 100 if caption or plain else 245 if note else 190 if small else 140
     x = (1920 - w) / 2 if middle else 140
     y = (1080 - h) / 2 if middle else 70 if caption else 1000 - h      # captions sit at the top, clear of the title
     d.rounded_rectangle((x - 50, y, x + w + 50, y + h), 22, (12, 18, 24, 205))
-    d.rectangle((x - 50, y + (18 if caption else 24), x - 40, y + h - (18 if caption else 24)), (255, 112, 32, 255))
-    d.text((x, y + (50 if caption else 70)), big, (255, 255, 255), font(size), 'lm')
+    d.rectangle((x - 50, y + (18 if caption or plain else 24), x - 40, y + h - (18 if caption or plain else 24)), (255, 112, 32, 255))
+    d.text((x, y + (50 if caption or plain else 70)), big, (255, 255, 255), font(size), 'lm')
     if small:
         d.text((x, y + 145), small, (205, 211, 219), font(sub), 'lm')
+    if note:
+        d.text((x, y + 201), note, (255, 160, 100), font(tiny), 'lm')
     im.save(path)
 
 
@@ -466,6 +501,19 @@ def free_name(p):
     return q
 
 
+def intro(s, clips):
+    """The date and place line for the start of the clip."""
+    want = [k for k in ('date', 'place') if s[k].lower() == 'auto']
+    found = [when_where(p) for p in dict.fromkeys(c['path'] for c in clips)] if want else []
+    for k in want:
+        if not any(f[k] for f in found):
+            print(f'No {k} was found in the videos, so none is shown. You can type one instead.', flush=True)
+    note = filmed.line(s['date'], s['place'], found)
+    if note:
+        print(f'On the intro: {note}', flush=True)
+    return note
+
+
 def make(a):
     s, clips = read_plan(a.plan)
     info = {p: probe(p) for p in {c['path'] for c in clips}}
@@ -490,7 +538,7 @@ def make(a):
             big = 1 if a.draft else 2                       # zooming a larger picture moves more smoothly
             zoom = (f',scale={W * big}:{H * big},zoompan=z=\'1+0.15*min(1,on/{long * fps:.1f})\':x=\'iw/2-iw/zoom/2\':y=\'ih/2-ih/zoom/2\''
                     f':d=1:s={W}x{H}:fps={fps}' if c['zoom'] else '')
-            g.append(f'[{i}:v:0]setpts=(PTS-STARTPTS)/{c["speed"]},scale={W}:{H}:force_original_aspect_ratio=decrease,'
+            g.append(f'[{i}:v:0]setpts=(PTS-STARTPTS)/{c["speed"]},scale={W}:{H}:force_original_aspect_ratio=decrease{sdr() if info[c["path"]]["hdr"] else ""},'
                      f'pad={W}:{H}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={fps}{zoom},{LOOKS[s["look"]]},format=yuv420p,'
                      f'tpad=stop_mode=clone:stop_duration=2,trim=duration={long:.3f},setpts=PTS-STARTPTS,settb=AVTB[v{i}]')
             if s['sound']:
@@ -514,8 +562,9 @@ def make(a):
             last = 'cut'
         k = n
         cards = []
-        if s['title']:
-            cards.append((s['title'], s['subtitle'], {}, 0.5, min(3.5, total - 0.5)))
+        note = intro(s, clips)
+        if s['title'] or note:
+            cards.append((s['title'] or note, s['subtitle'] if s['title'] else '', {'note': note} if s['title'] else {'plain': True}, 0.5, min(3.5, total - 0.5)))
         if s['end']:
             cards.append((s['end'], '', {'middle': True}, max(0, total - 3.5), min(3.5, total)))
         at = 0
@@ -605,6 +654,11 @@ clips: one
 title:
 subtitle:
 end: Thanks for watching
+
+# When and where it was filmed, shown at the start. auto = from the videos (the nearest town, never the exact spot).
+# You can also type your own, or put none.
+date: none
+place: none
 
 # auto, calm, driving, none, or the path to a music file
 music: auto

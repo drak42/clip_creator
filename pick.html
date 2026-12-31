@@ -23,7 +23,7 @@ button{background:#2b343e;color:#fff;border:1px solid #46525f;border-radius:5px;
 <aside><h1>Your clip: <span id="total">0:00</span></h1><p id="hint">Nothing picked yet.</p><ol id="list"></ol>
 <button id="stars">Add all starred</button> <button id="clear">Clear</button><p></p>
 <p>Choose some wording or type your own. Leave a box empty for no words.</p><datalist id="captions"></datalist>
-<label>Title<input id="title"></label><label>Smaller line under it<input id="subtitle"></label><label>End title<input id="end" value="Thanks for watching"></label>
+<label>Title<input id="title"></label><label>Smaller line under it<input id="subtitle"></label><label>Date on the intro<select id="pickdate"></select><input id="date" value="none" placeholder="31 December 2026" hidden></label><label>Place on the intro<select id="pickplace"></select><input id="place" value="none" placeholder="Woodhill Forest" hidden></label><label>End title<input id="end" value="Thanks for watching"></label>
 <label>Music<select id="pickmusic"></select></label>
 <label id="otherbox" hidden>Path to your music file<input id="music" value="auto" placeholder="/path/to/song.mp3"></label>
 <label id="startbox" hidden>Start the music at<input id="musicstart" value="0:00"></label>
@@ -43,7 +43,9 @@ for(const v of D.videos){const g=el('div',{className:'grid'});
  for(const s of v.shots){s.file=v.file;s.len=Math.min(4,v.seconds);s.start=Math.max(0,Math.min(s.t-1,v.seconds-s.len));s.max=v.seconds;
   const b=el('button',{className:'shot',type:'button',onclick:()=>toggle(s)},el('img',{src:s.img,loading:'lazy',alt:v.file+' at '+clock(s.t)}),el('span',{textContent:clock(s.t)}));
   if(s.star)b.append(el('b',{textContent:'★'}));tiles.set(s,b);g.append(b)}
- $('videos').append(el('h2',{textContent:v.file+' ('+clock(v.seconds)+')'}),g)}
+ $('videos').append(el('h2',{textContent:v.file+' ('+clock(v.seconds)+')'+(v.filmed?'  ·  '+v.filmed:'')}),g)}
+for(const k of ['date','place']){const w=$('pick'+k);w.append(...[['none','Not shown'],['auto','From the videos'],['?','Type my own…']].map(([value,textContent])=>el('option',{value,textContent})));
+ w.onchange=()=>{const own=w.value==='?';$(k).hidden=!own;$(k).value=own?'':w.value;if(own)$(k).focus()}}
 for(const k of ['title','subtitle','end']){if(!D.wording[k].length)continue;
  const w=el('select',{className:'words',ariaLabel:'Ready-made wording: '+k,onchange:()=>{if(w.value)$(k).value=w.value;w.selectedIndex=0}},el('option',{value:'',textContent:'Choose wording…'}),...D.wording[k].map(t=>el('option',{value:t,textContent:t})));$(k).before(w)}
 const group=(label,list)=>{const g=el('optgroup',{label});g.append(...list.map(m=>el('option',{value:m.path,textContent:m.name})));return g},all=[...D.tunes,...D.songs];
@@ -69,7 +71,7 @@ function draw(){for(const [s,b] of tiles){b.classList.toggle('on',picked.include
  $('total').textContent=clock(picked.reduce((a,s)=>a+s.len*(s.fx==='replay'?3:1),0));$('hint').textContent=picked.length?picked.length+' moments. The number is how many seconds each one lasts.':'Nothing picked yet.'}
 $('stars').onclick=()=>{for(const v of D.videos)for(const s of v.shots)if(s.star&&!picked.includes(s))picked.push(s);draw()};
 $('clear').onclick=()=>{picked.length=0;draw()};
-function plan(){const o=['folder: '+D.folder];for(const k of ['title','subtitle','end','music','sound','look','transition','effect','for'])o.push(k+': '+($(k).value.trim()||(k==='music'?'none':'')));if(!$('startbox').hidden)o.push('music start: '+$('musicstart').value.trim());o.push('');
+function plan(){const o=['folder: '+D.folder];for(const k of ['title','subtitle','date','place','end','music','sound','look','transition','effect','for'])o.push(k+': '+($(k).value.trim()||(k==='music'?'none':'')));if(!$('startbox').hidden)o.push('music start: '+$('musicstart').value.trim());o.push('');
  for(const s of picked){const at=Math.max(0,Math.min(s.start,s.max-s.len*speed(s))),l=[s.file,clock(Math.floor(at*10)/10),s.len],c=(s.cap||'').trim();if(s.fx||c)l.push(s.fx||'');if(c)l.push(c);o.push(l.join(' | '))};return o.join('\n')+'\n'}
 $('save').onclick=()=>{if($('pickmusic').value==='?'&&!$('music').value.trim()){$('hint').textContent='Type the path to your music file, or choose something else.';$('hint').scrollIntoView();return}
  if(!picked.length){$('hint').textContent='Pick at least one moment first.';return}

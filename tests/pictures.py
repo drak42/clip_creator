@@ -43,7 +43,7 @@ with tempfile.TemporaryDirectory() as t:
     shot('app-build', 'Ready', '')
     a.tabs.select(2)
     a.home.set('~/Movies/ClipDrop')
-    a.fill({'focus': 'rc cars', 'length': '40', 'title': 'River crawl', 'subtitle': 'Bush tracks and rocks', 'music': 'driving', 'look': 'film', 'transition': 'mix'})
+    a.fill({'focus': 'rc cars', 'length': '40', 'title': 'River crawl', 'subtitle': 'Bush tracks and rocks', 'date': 'auto', 'place': 'auto', 'music': 'driving', 'look': 'film', 'transition': 'mix'})
     for b in a.buttons:
         b.configure(state='disabled')
     a.stop_button.configure(state='normal')         # as it is while watching

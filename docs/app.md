@@ -41,7 +41,7 @@ You need Python 3.10 or newer, and FFmpeg (see the [README](../README.md)). Some
 ![The watch folder tab](media/app-watch.png)
 
 1. Choose a folder, or type the name of a new one.
-2. Set what you want: what clips are about, length, words, music, look and effects.
+2. Set what you want: what clips are about, length, words, date and place, music, look and effects.
 3. Press one of these:
 
 | Button | What it does |

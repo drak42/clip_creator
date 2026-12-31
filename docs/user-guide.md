@@ -10,7 +10,7 @@ This guide explains every command, switch and setting. Start with the [README](.
 - [scan](#scan-find-the-moments), [make](#make-build-a-clip), [watch](#watch-make-clips-automatically)
 - [All the settings](#all-the-settings)
 - [Common jobs](#common-jobs)
-- More about: [the watch folder](#watch-folder), [effects](#effects), [sound and music](#sound-and-music), [wording](#wording), [plans](#the-plan-line-by-line)
+- More about: [the watch folder](#watch-folder), [effects](#effects), [sound and music](#sound-and-music), [wording](#wording), [date and place](#date-and-place), [plans](#the-plan-line-by-line)
 - [If something goes wrong](#if-something-goes-wrong)
 
 ## How to use it
@@ -128,6 +128,8 @@ These go in a plan or in a watch folder's `clip.txt`, one to a line, such as `lo
 | `title` | any words | no title |
 | `subtitle` | any words. Needs a title | none |
 | `end` | any words | no end title |
+| `date` | `none`, `auto` for the date in the videos, or your own words | `none` |
+| `place` | `none`, `auto` for the nearest town to where they were filmed, or your own words | `none` |
 | `music` | `auto`, `calm`, `driving`, `none`, or the path to a file | `auto` |
 | `music start` | a time, such as `0:45`. For your own music only | the beginning |
 | `sound` | camera sound, 0 to 100 | 0 |
@@ -309,6 +311,31 @@ You can use the headings `[title]`, `[subtitle]`, `[end]` and `[caption]`. Your 
 
 Keep captions short, as long ones are shrunk to fit. Emoji don't show up properly.
 
+## Date and place
+
+The intro can show when and where the videos were filmed, under the title:
+
+![An example of the date and place on the intro](media/intro.jpg)
+
+    title: River crawl
+    date: auto
+    place: auto
+
+With `auto`, the details come from the videos used in the clip. If they cover several days or towns, it shows them all, such as `30–31 December 2026`. If a video doesn't have the details, type them instead, such as `place: Woodhill Forest`.
+
+| Filmed with | Date | Place |
+|---|---|---|
+| iPhone | yes | yes, if Location is allowed for the Camera app |
+| Android phone | yes | yes, if location tags are on in the Camera app |
+| GoPro with GPS | yes | yes, if GPS was on and had found its position |
+| Other cameras | usually | rarely |
+
+**Details can get lost on the way.** WhatsApp and other messaging apps usually remove them. On an iPhone, the photo picker has an **Options** button where Location can be turned off or on before sending. Sending the original file keeps the most.
+
+**Privacy.** Only the nearest town is shown, never the exact spot, and the exact spot isn't saved in the finished clip. It is looked up in a list on your own computer, so nothing is sent anywhere. Even a town can say more than somebody wants, so ask before showing where another person's video was filmed. Both are off until you turn them on.
+
+**If the date is a day out,** the camera's clock may be wrong, or the video was filmed in another time zone and doesn't say where.
+
 ## The plan, line by line
 
     video name | start | seconds | effect | caption
@@ -340,4 +367,5 @@ Lines that start with `#` are ignored. If `folder` or `music` isn't a full path,
 | `runs past the end` | The moment is longer than what is left of the video. Start earlier or make it shorter. |
 | `Video not found` | Check `folder`. If it is on a network drive, check the drive is connected. |
 | Scanning is slow | Copy the videos to your computer first, use `--only`, or raise `--every`. Videos with few keyframes take longer. |
+| No date or place is shown | The videos may not have them. Type your own. |
 | Building is slow | A full-quality clip can take several minutes. Check it with `--draft` first. |

@@ -20,8 +20,9 @@ CLIPS = {'one': 'One from all the videos added', 'each': 'One for every video'}
 LOOKS = {k: k.capitalize() for k in clip.LOOKS}
 CHANGES = {k: v.capitalize() for k, v in menu.CHANGES.items()}
 EFFECTS = {k: v.capitalize() for k, v in menu.EFFECTS.items()}
+DETAILS = {'none': 'Not shown', 'auto': 'From the videos'}
 TARGETS = {**menu.TARGETS, 'youtube whatsapp': 'Both'}
-START = {'focus': '', 'length': '60', 'moment': '4', 'clips': 'one', 'title': '', 'subtitle': '', 'end': 'Thanks for watching', 'music': 'auto',
+START = {'focus': '', 'length': '60', 'moment': '4', 'clips': 'one', 'title': '', 'subtitle': '', 'date': 'none', 'place': 'none', 'end': 'Thanks for watching', 'music': 'auto',
          'music start': '0:00', 'sound': '0', 'look': 'vivid', 'transition': 'cut', 'effect': 'none', 'for': 'youtube'}
 
 
@@ -78,10 +79,10 @@ class App:
             ttk.Button(f, text='Choose...', command=lambda: browse(v)).grid(row=row, column=2, padx=(6, 0))
         return v, e
 
-    def choice(self, f, row, label, options, value):
+    def choice(self, f, row, label, options, value, typed=False):
         v = tk.StringVar(value=options[value])
         ttk.Label(f, text=label).grid(row=row, column=0, sticky='w', padx=(0, 10), pady=3)
-        ttk.Combobox(f, textvariable=v, values=list(options.values()), state='readonly', width=28).grid(row=row, column=1, sticky='w', pady=3)
+        ttk.Combobox(f, textvariable=v, values=list(options.values()), state='normal' if typed else 'readonly', width=28).grid(row=row, column=1, sticky='w', pady=3)
         return v
 
     def row_of_buttons(self, f, row, *items):
@@ -140,6 +141,8 @@ class App:
         s['title'], _ = self.entry(a, 4, 'Title')
         s['subtitle'], _ = self.entry(a, 5, 'Smaller line')
         s['end'], _ = self.entry(a, 6, 'End title')
+        s['date'] = self.choice(a, 7, 'Date on intro', DETAILS, 'none', typed=True)
+        s['place'] = self.choice(a, 8, 'Place on intro', DETAILS, 'none', typed=True)
         s['music'] = self.choice(b, 0, 'Music', MUSIC, 'auto')
         self.song, _ = self.entry(b, 1, 'My music file', '', self.song_file)
         s['music start'], _ = self.entry(b, 2, 'Start my music at', width=8)
@@ -390,7 +393,7 @@ class App:
     # ---- the watch folder
 
     def fill(self, values):
-        shown = {'clips': CLIPS, 'look': LOOKS, 'transition': CHANGES, 'effect': EFFECTS, 'for': TARGETS}
+        shown = {'date': DETAILS, 'place': DETAILS, 'clips': CLIPS, 'look': LOOKS, 'transition': CHANGES, 'effect': EFFECTS, 'for': TARGETS}
         for k, v in values.items():
             if k == 'music':
                 known = v.lower() in MUSIC and v.lower() != 'file'
@@ -422,7 +425,7 @@ class App:
         new = {k: ' '.join(v.get().split()) for k, v in self.set.items()}
         new.update(length=self.number(self.set['length'], 'Clip length', 1, 1800), sound=self.number(self.set['sound'], 'Camera sound', 0, 100))
         new['moment'] = self.number(self.set['moment'], 'Each moment', 1, float(new['length']))
-        for k, options in (('clips', CLIPS), ('music', MUSIC), ('look', LOOKS), ('transition', CHANGES), ('effect', EFFECTS), ('for', TARGETS)):
+        for k, options in (('date', DETAILS), ('place', DETAILS), ('clips', CLIPS), ('music', MUSIC), ('look', LOOKS), ('transition', CHANGES), ('effect', EFFECTS), ('for', TARGETS)):
             new[k] = key(options, k)
         if new['music'] == 'file':
             song = menu.tidy(self.song.get()) if self.song.get().strip() else None

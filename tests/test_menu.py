@@ -66,21 +66,21 @@ class Menu(unittest.TestCase):
 
     def test_watch(self):
         w = self.d / 'Drop'
-        answers = ['rc cars', 30, 99, 5, 2, 'Trail | day: 1', 'sub', '', 3, 20, 3, 8, 2, 3]
+        answers = ['rc cars', 30, 99, 5, 2, 'Trail | day: 1', 'sub', '', 2, 3, 'Woodhill', 3, 20, 3, 8, 2, 3]
         said = self.type(3, w, *answers, 2, 'n')
         self.assertIn('from 1 to 30', said)
         self.assertEqual(self.ran.pop(), ['watch', str(w), '--once'])
         got = clip.read_request(w / 'clip.txt')
-        want = {'focus': 'rc cars', 'length': 30, 'moment': 5, 'clips': 'each', 'title': 'Trail | day: 1', 'subtitle': 'sub', 'end': 'Thanks for watching',
+        want = {'focus': 'rc cars', 'length': 30, 'moment': 5, 'clips': 'each', 'title': 'Trail | day: 1', 'subtitle': 'sub', 'end': 'Thanks for watching', 'date': 'auto', 'place': 'Woodhill',
                 'music': 'driving', 'sound': '20', 'look': 'film', 'transition': 'mix', 'effect': 'zoom', 'for': 'youtube whatsapp'}
         self.assertEqual({k: got[k] for k in want}, want)
         before = (w / 'clip.txt').read_text(encoding='utf-8')
         self.assertIn('# How long the clip should be', before)            # the notes are still there
-        self.type(4, '', *[''] * 13)                                       # Enter all the way keeps everything
+        self.type(4, '', *[''] * 16)                                       # Enter all the way keeps everything
         self.assertEqual((w / 'clip.txt').read_text(encoding='utf-8'), before)
         self.type(3, '', 'n', 3, 'n', 3, '', 'n', 1, 3, '', 'n', 4)
         self.assertEqual(self.ran, [['watch', str(w), '--once', '--redo'], ['watch', str(w)]])
-        self.type(4, '', '-', '', '', '', '-', '-', *[''] * 6)              # - clears; no title means no smaller line is asked for
+        self.type(4, '', '-', '', '', '', '-', '-', *[''] * 9)              # - clears; no title means no smaller line is asked for
         got = clip.read_request(w / 'clip.txt')
         self.assertEqual((got['focus'], got['title'], got['subtitle'], got['end']), ('', '', '', ''))
 
