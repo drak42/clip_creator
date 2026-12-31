@@ -321,7 +321,8 @@ def watch():
     if not how:
         return
     try:
-        focus = clip.read_request(file)['focus']
+        asked = clip.read_request(file)
+        focus = asked['focus']
     except clip.Problem as e:
         print(f'\nPlease fix {file.name} first: {e}')
         return
@@ -330,7 +331,15 @@ def watch():
         print(f'\nCopy videos and photos into {home}\nClips will appear in {home / "clips"}')
         go('watch', home)
         return
-    if go('watch', home, '--once', *(['--redo'] if how == '--redo' else [])) and (home / 'clips').is_dir() and yes('\nOpen the clips folder?', True):
+    redo = ['--redo'] if how == '--redo' else []
+    if asked['clips'] == 'one' and yes('Check the moments and words on a page first?', True):
+        page, began = HERE / 'work' / 'pick.html', time.time() - 2
+        if go('watch', home, '--once', *redo, '--check', '--page', page.parent) and page.is_file() and page.stat().st_mtime >= began:
+            webbrowser.open(page.as_uri())
+            print('\nThe page should open in your browser. Check the moments and words, and press Save plan.'
+                  '\nThen come back here and choose "Build a clip".')
+        return
+    if go('watch', home, '--once', *redo) and (home / 'clips').is_dir() and yes('\nOpen the clips folder?', True):
         show(home / 'clips')
 
 

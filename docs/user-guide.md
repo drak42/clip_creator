@@ -118,6 +118,8 @@ Clips are named after the plan: `plan.txt` makes `plan-youtube.mp4`. If that nam
 | `--focus "horses"` | none | what clips should be about. This is only used when `clip.txt` is first made. After that, change `focus` in `clip.txt` |
 | `--once` | off | makes clips from what is there now, then stops. It doesn't wait, so make sure copying has finished |
 | `--redo` | off | makes clips again from every video in the folder, including ones already used |
+| `--check` | off | chooses the moments, then makes a page to check and change them on, instead of building the clip. See [check first](#check-before-building) |
+| `--page FOLDER` | `work` | where `--check` puts the page |
 | `--wait 60` | 30 | seconds a video must stay unchanged before it is used. Raise it if copying often pauses |
 
 ## All the settings
@@ -210,6 +212,20 @@ Each video is used once. To use them all again, add `--redo`. If a video couldn'
 
 Add `--once` to deal with what is there now and then stop.
 
+Exact copies of a video or photo are left out, such as one posted in two chats. With `clips: each`, copies still get a clip each.
+
+### Check before building
+
+A long clip can take an hour to build, so it helps to check it first:
+
+    .venv/bin/python clip.py watch ~/Movies/ClipDrop --check
+
+This chooses the moments and makes a page with them already in your clip, along with the words, music and effects from `clip.txt`. Take off any you don't want, add others, fix the words, then press **Save plan** and [build it](#make-build-a-clip) as usual.
+
+- Like `--once`, it uses what is there now, then stops. Add `--redo` to use everything again.
+- It needs `clips: one`.
+- What you change on the page goes in the plan. It doesn't change `clip.txt`.
+
 ### Focus
 
 - Use plain words for things you can see: `rc cars`, `horses`, `a red tractor`. Put a comma between different things; any of them counts.
@@ -235,6 +251,12 @@ Stars are your shortlist. The page starts with some on the pictures that look be
 - **Start again:** press **Unstar all**. If you didn't mean to, press **Put the stars back**.
 
 Your stars are still there if you close the page and open it again in the same browser. A new scan starts afresh.
+
+## Looking again is quicker
+
+The first look at a folder takes the longest. What it finds is remembered, so looking again with other settings, a new title or a few more videos only has to deal with what is new. A new `focus` means checking the pictures again, but not taking them again.
+
+This is kept on your computer in `remembered`, inside the `clip_creator` folder. It holds small pictures from your videos and photos, and goes no higher than about 2 GB: what you used longest ago is dropped first. You can delete it at any time to free the space or remove the pictures, and the next look will just take longer.
 
 ## Photos
 

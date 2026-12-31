@@ -42,12 +42,13 @@ You need Python 3.10 or newer, and FFmpeg (see the [README](../README.md)). Some
 
 1. Choose a folder, or type the name of a new one.
 2. Set what you want: what clips are about, length, words, date and place, music, look, effects and photos.
-3. Press one of these:
+3. Leave **Let me check the moments** ticked to see what was chosen before a clip is built. A page opens with the moments and words already filled in. Change what you like, press **Save plan**, then build it on the second tab. Untick it to have the clip built straight away.
+4. Press one of these:
 
 | Button | What it does |
 |---|---|
 | **Start watching** | makes a clip whenever you copy videos and photos in, until you press **Stop** |
-| **Make a clip now** | uses the new videos already there, then stops |
+| **Make a clip now** | uses the new videos already there, then stops. You can check the moments first |
 | **Do them all again** | the same, including videos and photos already used. Good for trying other settings |
 | **Save settings** | only saves. The other three save as well |
 | **Open clips** | shows the finished clips |

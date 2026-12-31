@@ -162,8 +162,8 @@ class Judge:
         return best / 1.4 if best < 0.7 else 0.5 + (best - 0.7) / 0.6
 
 
-def scores(paths, text):
-    """Rate each picture from 0 to 1 for how well it matches any of the words."""
+def scores(paths, text, keep=lambda i, score: None):
+    """Rate each picture from 0 to 1 for how well it matches any of the words. keep() is given each one as it is found."""
     try:
         import cv2, certifi      # noqa: F401
     except ImportError:
@@ -177,9 +177,8 @@ def scores(paths, text):
         m = _models['judge'] = _models.get('judge') or Judge()
         jobs.append((m, [m.wanted(w) for w, k in zip(words(text), known) if k is None]))
     out = []
-    for i, p in enumerate(paths, 1):
+    for i, p in enumerate(paths):
         picture = load(p)
         out.append(max(m.score(picture, wanted) for m, wanted in jobs))
-        if i % 100 == 0 or i == len(paths):
-            print(f'  looked at {i}/{len(paths)} pictures for {text}', flush=True)
+        keep(i, out[-1])
     return out

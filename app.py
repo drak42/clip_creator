@@ -161,7 +161,10 @@ class App:
         s['photo zoom'] = self.choice(b, 9, 'Photo movement', ZOOM, 'on')
         s['for'] = self.choice(a, 9, 'Make it for', TARGETS, 'youtube')
         self.fill(START)
-        self.row_of_buttons(f, 3, ('Start watching', lambda: self.watch(), False), ('Make a clip now', lambda: self.watch('--once'), False),
+        self.first = tk.BooleanVar(value=True)
+        ttk.Checkbutton(f, text='Let me check the moments and words before a clip is built (not used by Start watching)', variable=self.first).grid(
+            row=3, column=0, columnspan=3, sticky='w', pady=(8, 0))
+        self.row_of_buttons(f, 4, ('Start watching', lambda: self.watch(), False), ('Make a clip now', lambda: self.watch('--once'), False),
                             ('Do them all again', lambda: self.watch('--once', '--redo'), False), ('Save settings', self.save, True),
                             ('Open clips', self.open_clips, True))
         if self.home.get():
@@ -276,10 +279,10 @@ class App:
                     else:
                         self.finish(got == 0)
                     continue
-                far = re.match(r'\s+(?:\d+/\d+ \w+, )?(\d+)%(.*)', got)
+                far = re.match(r'\s+(\d[\d,]*/\d[\d,]* .*?, )?(\d+)%(.*)', got)
                 if far and not self.stopping:
-                    self.bar['value'] = int(far[1])
-                    self.status.set(f'{self.doing}: {far[1]}%{far[2].rstrip()}')
+                    self.bar['value'] = int(far[2])
+                    self.status.set(f'{self.doing}: {far[1] or ""}{far[2]}%{far[3].rstrip()}')
                 self.say(got.rstrip('\r\n') + ('' if got.endswith('\r') else '\n'), self.over)
                 self.over = got.endswith('\r')      # the next line replaces this one, as in a terminal
         except queue.Empty:
@@ -466,8 +469,20 @@ class App:
         home = self.save()
         if not switches:
             self.say(f'Copy videos and photos into {home}\nClips will appear in {home / "clips"}. Press Stop when you have finished.\n')
-        self.start(['watch', home, *switches], 'Making a clip' if switches else 'Watching', self.open_clips if switches else None,
-                   bool(self.set['focus'].get().strip()))
+        focus = bool(self.set['focus'].get().strip())
+        if switches and self.first.get() and self.set['clips'].get() == CLIPS['one']:
+            out = menu.tidy(self.page_folder.get() or str(menu.HERE / 'work')).resolve()
+            began = time.time() - 2
+
+            def check():
+                if (out / 'pick.html').is_file() and (out / 'pick.html').stat().st_mtime >= began:
+                    webbrowser.open((out / 'pick.html').as_uri())
+                    self.say('The page should open in your browser. Check the moments and words, press Save plan, then use the "2. Build a clip" tab.\n')
+                else:
+                    self.status.set('There was nothing to check. The reason is below.')
+            self.start(['watch', home, *switches, '--check', '--page', out], 'Choosing moments', check, focus)
+            return
+        self.start(['watch', home, *switches], 'Making a clip' if switches else 'Watching', self.open_clips if switches else None, focus)
 
     def open_clips(self):
         clips = self.existing(self.home, 'watch folder') / 'clips'

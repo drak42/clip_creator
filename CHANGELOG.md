@@ -2,9 +2,14 @@
 
 Fixes raise the last number, new features the middle one. The first number goes up if older plans or settings stop working.
 
-## Not released yet
+## 1.1.0 (31 December 2026)
 
 - **Photos are mixed in at random** between the video moments, on the page and in a watch folder. The page has a **Mix again** button, or you can place them yourself.
+- **Check before building:** the watch folder can show you the moments and words it chose on a page, so you can change them before a long build. In the app this is on unless you untick it.
+- **Looking again is much quicker,** because pictures and scores are remembered. Changing a title or the length of moments no longer means starting again.
+- **Exact copies are left out,** such as a video posted in two chats.
+- **Every step shows how far it is,** including looking for particular things.
+- **The log is short:** it gives a count and a few names, not every file. A long list slowed the app down.
 
 ## 1.0.0 (31 December 2026)
 

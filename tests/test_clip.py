@@ -3,7 +3,7 @@ import argparse, contextlib, io, json, os, re, shutil, struct, sys, tempfile, th
 from pathlib import Path
 from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-import clip, focus, filmed, photos
+import clip, focus, filmed, photos, remember
 
 
 class Clip(unittest.TestCase):
@@ -11,6 +11,7 @@ class Clip(unittest.TestCase):
     def setUpClass(cls):
         cls.t = tempfile.TemporaryDirectory()
         cls.d = Path(cls.t.name)
+        remember.HOME = cls.d / 'remembered'
         ff = clip.tool('ffmpeg')
         clip.run([ff, '-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=640x360:r=25:d=9', '-f', 'lavfi', '-i', 'sine=d=9',
                   '-c:v', 'libx264', '-preset', 'ultrafast', '-shortest', cls.d / 'with sound.mp4'])
@@ -490,13 +491,14 @@ class Clip(unittest.TestCase):
         log = lambda: (d / 'clips' / 'log.txt').read_text(encoding='utf-8')
         seen = []
 
-        def fake(paths, words, best=.1):
+        def fake(paths, words, keep, best=.1):
             seen.append(words)
-            return [best if '_00003' in Path(p).name else .05 for p in paths]
+            for i, p in enumerate(paths):
+                keep(i, best if Path(p).stem == '00000350' else .05)        # the picture at 3.5 seconds
         with mock.patch.object(focus, 'scores', fake):
             clip.main(['watch', str(d), '--once'])
         self.assertIn('Nothing that looks like "horses, person"', log())
-        with mock.patch.object(focus, 'scores', lambda p, w: fake(p, w, .9)):
+        with mock.patch.object(focus, 'scores', lambda p, w, k: fake(p, w, k, .9)):
             clip.main(['watch', str(d), '--once'])
             self.assertEqual(len(seen), 1)                          # same request, so not tried again
             (d / 'clip.txt').write_text('length: 4\nmoment: 2\nfocus: dog', encoding='utf-8')
@@ -504,6 +506,90 @@ class Clip(unittest.TestCase):
         self.assertEqual(seen, ['horses, person', 'dog'])
         self.assertIn('Finished: clips/', log())
         self.assertNotIn('Not sure', log())
+
+    def test_remembers(self):
+        d, w = self.folder('again', '', 'tall.mp4').resolve(), self.d / 'again page'
+        self.picture_file(d / 'a.jpg', (900, 600))
+        real, asked = clip.grab, []
+
+        def fake(paths, words, keep):
+            asked.append((words, len(paths)))
+            for i, _ in enumerate(paths):
+                keep(i, .9)
+
+        def go(*more):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out), mock.patch.object(clip, 'grab', side_effect=real) as took, mock.patch.object(focus, 'scores', fake):
+                clip.main(['scan', str(d), '--out', str(w), '--every', '1', *more])
+            data = json.loads(re.search(r'const D=(.*?),\$=', (w / 'pick.html').read_text(encoding='utf-8')).group(1))
+            self.assertTrue(all((w / s['img']).is_file() for v in data['videos'] for s in v['shots']))
+            return took.call_count, out.getvalue(), data['videos']
+        n, _, first = go()
+        self.assertEqual(n, 5)
+        remember._known.clear()                                     # as if it was started again
+        with mock.patch.object(clip, 'probe', side_effect=AssertionError), mock.patch.object(clip, 'score', side_effect=AssertionError):
+            n, said, second = go()
+        self.assertEqual((n, first), (0, second))
+        self.assertIn('5 remembered from before', said)
+        go('--focus', 'horses')
+        go('--focus', ' horses,')
+        go('--focus', 'dog')
+        self.assertEqual(asked, [('horses', 5), ('horses', 1), ('dog', 5), ('dog', 1)])           # videos, then photos; each once
+        next(remember.known(d / 'tall.mp4').dir.glob('0*.jpg')).unlink()
+        self.assertEqual(go()[0], 1)                                # a lost picture is taken again
+        shutil.copy(self.d / 'with sound.mp4', d / 'tall.mp4')
+        self.assertEqual(go()[0], 9)                                # a changed video is a new one
+        self.assertEqual(len([p for p in (w / 'frames').iterdir()]), 10)
+        with mock.patch.object(remember, 'MOST', 0):
+            old = remember.HOME / ('0' * 40)
+            old.mkdir()
+            os.utime(old, (1, 1))
+            (remember.HOME / 'mine').mkdir()
+            remember.tidy()
+            self.assertFalse(old.exists())
+            self.assertTrue((remember.HOME / 'mine').is_dir())      # only its own folders
+            self.assertTrue(remember.known(d / 'a.jpg').dir.is_dir())               # never what was just used
+
+    def test_nowhere_to_remember(self):
+        (self.d / 'a file').write_text('x')
+        with mock.patch.object(remember, 'HOME', self.d / 'a file' / 'in'):
+            self.assertEqual(clip.probed(self.d / 'tall.mp4')['seconds'], 5)
+            self.assertTrue(remember.HOME.is_dir())
+
+    def test_repeats_and_log(self):
+        d = self.folder('copies', 'photos: all\n', 'tall.mp4')
+        shutil.copy(d / 'tall.mp4', d / 'z copy.mp4')
+        for n in range(6):
+            self.picture_file(d / f'{n}.jpg', (900, 600 + n))
+        shutil.copy(d / '3.jpg', d / '3 copy.jpg')
+        with mock.patch.object(clip, 'make', return_value=[]) as made:
+            clip.main(['watch', str(d), '--once'])
+            clip.main(['watch', str(d), '--once'])
+        self.assertEqual(made.call_count, 1)
+        log = (d / 'clips' / 'log.txt').read_text(encoding='utf-8')
+        self.assertIn('Left out 2 exact repeats: 3.jpg, z copy.mp4', log.replace('3 copy.jpg', '3.jpg'))
+        self.assertIn('Making a clip from 1 video and 6 photos: ', log)
+        self.assertIn(' and 4 more\n', log)
+        self.assertLess(max(map(len, log.splitlines())), 200)
+
+    def test_watch_check(self):
+        d, w = self.folder('check', 'photos: all\nphoto time: 1\ntitle: Hi\nsound: 20%\nlook: Film\nfor: whatsapp, youtube\n', 'tall.mp4', 'with sound.mp4'), self.d / 'check page'
+        self.picture_file(d / 'a.jpg', (900, 600))
+        out = io.StringIO()
+        with mock.patch.object(clip, 'make') as made, contextlib.redirect_stdout(out):
+            clip.main(['watch', str(d), '--check', '--page', str(w)])
+            self.assertFalse(made.called)
+            clip.main(['watch', str(d), '--check', '--page', str(w)])
+        self.assertIn('nothing new', out.getvalue())
+        data = json.loads(re.search(r'const D=(.*?),\$=', (w / 'pick.html').read_text(encoding='utf-8')).group(1))
+        self.assertEqual(len(data['videos']), 3)
+        self.assertEqual([data['videos'][v]['photo'] for v, *_ in data['picked']].count(True), 1)
+        self.assertTrue(3 <= sum(long for *_, long in data['picked']) <= 5, data['picked'])
+        self.assertTrue(all(start + long <= data['videos'][v]['seconds'] or data['videos'][v]['photo'] for v, _, start, long in data['picked']))
+        want = {'title': 'Hi', 'sound': '20', 'look': 'film', 'for': 'youtube whatsapp', 'photo zoom': 'on', 'music': 'auto'}
+        self.assertEqual({k: data['settings'][k] for k in want}, want)
+        (d / 'clip.txt').write_text('clips: each', encoding='utf-8')
+        self.assertRaises(SystemExit, clip.main, ['watch', str(d), '--check', '--redo', '--page', str(w)])
 
     def test_watch_waits_for_copying(self):
         d = self.folder('w3')

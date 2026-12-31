@@ -80,7 +80,20 @@ class Window(unittest.TestCase):
         self.a.home.set(str(w))
         self.a.fill({'focus': 'rc cars', 'length': '30', 'moment': '5', 'clips': 'each', 'title': 'Trail | day: 1', 'music': 'driving', 'date': 'auto', 'place': 'Woodhill Forest',
                      'look': 'black and white', 'transition': 'mix', 'effect': 'slow zoom', 'photos': 'all', 'photo time': '2', 'photo zoom': 'off', 'for': 'whatsapp, youtube'})
-        self.assertEqual(self.ran(lambda: self.a.watch('--once', '--redo')), ['watch', str(w), '--once', '--redo'])
+        self.assertEqual(self.ran(lambda: self.a.watch('--once', '--redo')), ['watch', str(w), '--once', '--redo'])      # a clip each can't be checked
+        self.a.set['clips'].set(app.CLIPS['one'])
+        self.a.page_folder.set(str(self.d / 'pages'))
+        self.assertEqual(self.ran(lambda: self.a.watch('--once')), ['watch', str(w), '--once', '--check', '--page', str(self.d / 'pages')])
+        self.a.done()
+        self.assertFalse(app.webbrowser.open.called)        # no page was made
+        self.assertIn('nothing to check', self.a.status.get())
+        (self.d / 'pages').mkdir()
+        (self.d / 'pages' / 'pick.html').write_text('x')
+        self.a.done()
+        self.assertTrue(app.webbrowser.open.called)
+        self.a.first.set(False)
+        self.assertEqual(self.ran(lambda: self.a.watch('--once')), ['watch', str(w), '--once'])
+        self.a.set['clips'].set(app.CLIPS['each'])
         self.assertEqual(self.ran(self.a.watch), ['watch', str(w)])
         got = clip.read_request(w / 'clip.txt')
         want = {'focus': 'rc cars', 'length': 30, 'moment': 5, 'clips': 'each', 'title': 'Trail | day: 1', 'end': 'Thanks for watching', 'music': 'driving', 'date': 'auto', 'place': 'Woodhill Forest',
@@ -118,8 +131,8 @@ class Window(unittest.TestCase):
         self.assertIn('one\n 2/2\n', said)
         self.assertNotIn('1/2', said)
         self.assertEqual(self.a.bar['value'], 100)
-        job("import time; print('\\r  5/10 pictures, 50%, about 2 minutes left\\r', end=' '); time.sleep(60)")
-        self.wait(lambda: self.a.status.get() == 'Testing: 50%, about 2 minutes left')
+        job("import time; print('\\r  5/10 pictures checked for rc cars, horses, 50%, about 2 minutes left\\r', end=' '); time.sleep(60)")
+        self.wait(lambda: self.a.status.get() == 'Testing: 5/10 pictures checked for rc cars, horses, 50%, about 2 minutes left')
         self.assertEqual(self.a.bar['value'], 50)
         self.a.stop()
         self.wait(lambda: self.a.job is None, 10)
