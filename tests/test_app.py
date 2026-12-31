@@ -95,8 +95,9 @@ class Window(unittest.TestCase):
         self.addCleanup(self.a.pages.close)
         self.assertIn('Build the clip first', self.ask('share', site='youtube')['problem'])
         fake = self.d / 'fake.py'                           # stands in for clip.py
-        fake.write_text('import sys, pathlib\np = pathlib.Path(sys.argv[2])\nprint("  50%")\n'
-                        'if "bad" in p.read_text(): sys.exit("Problem: That is no good.")\n'
+        fake.write_text('import sys, pathlib, time\np = pathlib.Path(sys.argv[2])\nprint("  50%")\n'
+                        'if "bad" in p.read_text():\n    end = time.time() + 20\n    while time.time() < end and not p.with_name("go").exists(): time.sleep(.02)\n'
+                        '    sys.exit("Problem: That is no good.")\n'
                         'kind = "draft" if "--draft" in sys.argv else "youtube"\n(p.parent / f"{p.stem}-{kind}.mp4").write_text("x")\n')
         real = self.a.next
 
@@ -113,6 +114,7 @@ class Window(unittest.TestCase):
             self.assertEqual([p.name for p in (self.d / 'Downloads').glob('*.txt')], ['plan.txt'])      # one plan for both
             self.ask('build', plan=plan + '# bad', draft=False)
             self.assertIn('busy', self.ask('build', plan=plan, draft=False)['problem'])
+            (self.d / 'Downloads' / 'go').touch()               # the job waits for this, so it is sure to be busy above
             self.wait(lambda: not self.a.job and not self.a.from_page)
         s = self.ask('status')
         self.assertEqual((s['state'], s['text']), ('failed', 'That is no good.'))
