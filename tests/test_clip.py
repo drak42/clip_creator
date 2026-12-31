@@ -307,11 +307,30 @@ class Clip(unittest.TestCase):
         self.assertEqual(kind(got).count('p'), 5)
         self.assertNotIn('pp', kind(got))
         self.assertTrue(50 <= sum(g[2] for g in got) <= 63)
-        self.assertEqual([g[0].stem for g in got if g[0].suffix], list('56789'))        # the best ones, in their own order
+        self.assertEqual({g[0].stem for g in got if g[0].suffix}, set('56789'))         # the best ones
         self.assertEqual(kind(clip.mix_in(films, stills, {**ask, 'photos': 'all'})).count('p'), 10)
         self.assertEqual({g[0].stem for g in clip.mix_in([], stills, {**ask, 'focus': 'x'})}, set('56789'))
         self.assertEqual(kind(clip.mix_in([], stills, {**ask, 'photos': 'all', 'length': 6.0})), 'pp')
         self.assertEqual(kind(clip.mix_in(films, [], ask)), 'v' * 15)
+
+    def test_scatter(self):
+        seen = set()
+        for m, n in ((167, 20), (6, 5), (5, 5), (3, 8), (1, 1), (1, 3), (0, 4), (4, 0), (2, 1)):
+            films, stills = list(range(m)), [f'p{i}' for i in range(n)]
+            for _ in range(200):
+                got = clip.scatter(films, stills)
+                self.assertEqual([x for x in got if x in films], films)             # moments stay in order
+                self.assertEqual(sorted(x for x in got if x not in films), sorted(stills))
+                kinds = ''.join('v' if x in films else 'p' for x in got)
+                self.assertTrue(not m or kinds[0] == 'v')
+                if n <= m:
+                    self.assertNotIn('pp', kinds)
+                if n < m:
+                    self.assertEqual(kinds[-1], 'v')
+                if m == 167:
+                    self.assertLess(max(map(len, kinds.split('p'))), 19)            # all through the clip
+                    seen.add(tuple(got))
+        self.assertGreater(len(seen), 190)                                          # a different mix each time
 
     def test_watch_photos(self):
         d = self.folder('wp', 'photo time: 1\nmusic: none\n')

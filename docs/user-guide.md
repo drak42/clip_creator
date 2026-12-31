@@ -244,11 +244,16 @@ Photos can go in a clip along with the videos. Each is shown for 3 seconds, with
 
 **On the page,** photos are at the bottom: press **Go to photos**. Click the ones you want, then set how long each is shown, and a caption if you like. Under **Photos** on the right, choose the slow zoom or keep them still.
 
+**Photos are mixed in at random** between the video moments, which stay in order. They are spread through the whole clip, and the list shows where each one went. Under **Where photos go**:
+
+- Press **Mix again** for a different mix.
+- To place them yourself, use the arrows in the list. The page then keeps your order, and anything you add goes at the end.
+
 **In a watch folder,** `clip.txt` says what to do with them:
 
 | Setting | What it does |
 |---|---|
-| `photos: some` | puts a few between the video moments, about a quarter of the clip. If there aren't many good moments, it can use more. Photos wait until there are videos to go with |
+| `photos: some` | mixes a few in at random between the video moments, about a quarter of the clip. If there aren't many good moments, it can use more. Photos wait until there are videos to go with |
 | `photos: all` | uses as many as fit in `length`, then fills the rest with video. This also makes a clip from photos alone |
 | `photos: none` | leaves them out |
 

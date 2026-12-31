@@ -2,6 +2,10 @@
 
 Fixes raise the last number, new features the middle one. The first number goes up if older plans or settings stop working.
 
+## Not released yet
+
+- **Photos are mixed in at random** between the video moments, on the page and in a watch folder. The page has a **Mix again** button, or you can place them yourself.
+
 ## 1.0.0 (31 December 2026)
 
 The first numbered version.

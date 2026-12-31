@@ -35,13 +35,19 @@ button{background:#2b343e;color:#fff;border:1px solid #46525f;border-radius:5px;
 <label>Between moments<select id="transition"></select></label>
 <label>On every moment<select id="effect"></select></label>
 <label id="photobox" hidden>Photos<select id="photozoom"><option value="on">Slow zoom in</option><option value="off">Keep still</option></select></label>
+<div id="orderbox" hidden><label>Where photos go<select id="photoorder"><option value="mixed">Mixed in at random between the moments</option><option value="own">Where I put them in the list</option></select></label><button id="mix">Mix again</button><p></p></div>
 <label>Make it for<select id="for"><option>youtube</option><option>whatsapp</option><option>youtube whatsapp</option></select></label>
 <button class="go" id="save">Save plan</button><p>Then run <code>clip.py make</code> with the saved plan.</p></aside>
 <script>
 const D=/*DATA*/null,$=i=>document.getElementById(i),picked=[],tiles=new Map();
 const clock=s=>{s=Math.round(s*10)/10;const m=Math.floor(s/60),r=Math.round((s-60*m)*10)/10;return m+':'+(r%1?r.toFixed(1).padStart(4,'0'):String(r).padStart(2,'0'))};
 const el=(t,p={},...k)=>{const e=Object.assign(document.createElement(t),p);e.append(...k);return e};
-function toggle(s){const i=picked.indexOf(s);i<0?picked.push(s):picked.splice(i,1);draw()}
+function toggle(s){const i=picked.indexOf(s);if(i<0){picked.push(s);mix()}else picked.splice(i,1);draw()}
+// Photos go at random places between the moments, which stay in order. Each gets its own stretch of the clip, so they don't bunch up. scatter() in clip.py does the same.
+function mix(){if($('photoorder').value!=='mixed')return;const v=picked.filter(s=>!s.photo),p=picked.filter(s=>s.photo),n=p.length,gaps=v.length-(n<v.length),after=v.map(()=>[]);if(!n||!v.length)return;
+ for(let i=n-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[p[i],p[j]]=[p[j],p[i]]}
+ p.forEach((s,k)=>{const low=Math.floor(k*gaps/n),high=Math.max(low+1,Math.floor((k+1)*gaps/n));after[low+Math.floor(Math.random()*(high-low))].push(s)});
+ picked.splice(0,picked.length,...v.flatMap((s,i)=>[s,...after[i]]))}
 const shots=D.videos.flatMap(v=>v.shots),groups=[],where=s=>s.photo?s.file:s.file+' '+clock(s.start),KEY='stars '+D.made+' '+D.folder;
 const remember=()=>{try{localStorage.setItem(KEY,JSON.stringify(shots.map(s=>+s.star)))}catch(e){}};
 let before=null;
@@ -57,7 +63,7 @@ function group(name,list){const g=el('div',{className:'grid'}),h=el('h2',{textCo
   tiles.set(s,b);g.append(b)}groups.push([h,g]);$('videos').append(h,g);return h}
 for(const v of D.videos)if(!v.photo)group(v.file+' ('+clock(v.seconds)+')'+(v.filmed?'  ·  '+v.filmed:''),v.shots.map(s=>[v,s]));
 const stills=D.videos.filter(v=>v.photo);
-if(stills.length){const h=group('Photos ('+stills.length+')',stills.map(v=>[v,v.shots[0]]));h.style.scrollMarginTop='70px';$('photobox').hidden=false;$('tophotos').hidden=stills.length===D.videos.length;$('tophotos').onclick=()=>h.scrollIntoView()}
+if(stills.length){const h=group('Photos ('+stills.length+')',stills.map(v=>[v,v.shots[0]]));h.style.scrollMarginTop='70px';$('photobox').hidden=false;$('orderbox').hidden=stills.length===D.videos.length;$('tophotos').hidden=stills.length===D.videos.length;$('tophotos').onclick=()=>h.scrollIntoView()}
 $('only').onchange=showStars;
 $('nostars').onclick=()=>{before=shots.map(s=>s.star);shots.forEach(s=>s.star=false);$('undo').hidden=false;remember();showStars()};
 $('undo').onclick=()=>{if(before)shots.forEach((s,i)=>s.star=before[i]);before=null;$('undo').hidden=true;remember();showStars()};
@@ -81,12 +87,15 @@ const speed=s=>/slow/.test(s.fx)?.5:/fast/.test(s.fx)?2:1;
 $('captions').append(...D.wording.caption.map(t=>el('option',{value:t})));
 function draw(){for(const [s,b] of tiles){b.classList.toggle('on',picked.includes(s));b.firstChild.setAttribute('aria-pressed',picked.includes(s))}
  $('list').replaceChildren(...picked.map((s,i)=>{
-  const move=d=>{const j=i+d;if(j<0||j>=picked.length)return;[picked[i],picked[j]]=[picked[j],picked[i]];draw()};
+  const move=d=>{const j=i+d;if(j<0||j>=picked.length)return;if(picked[i].photo||picked[j].photo)byHand();[picked[i],picked[j]]=[picked[j],picked[i]];draw()};
   const n=el('input',{type:'number',min:.5,step:.5,value:s.len,ariaLabel:'Seconds',onchange:e=>{s.len=Math.max(.5,Math.min(+e.target.value||4,s.max));s.start=Math.min(s.start,s.max-s.len);draw()}});
   return el('li',{},el('img',{src:s.img,alt:''}),el('div',{textContent:where(s)}),n,el('button',{textContent:'↑',ariaLabel:'Move up',onclick:()=>move(-1)}),el('button',{textContent:'↓',ariaLabel:'Move down',onclick:()=>move(1)}),el('button',{textContent:'×',ariaLabel:'Remove',onclick:()=>toggle(s)}),el('select',{className:'fx',ariaLabel:'Effect for '+where(s),onchange:e=>{s.fx=e.target.value;draw()}},...(s.photo?[['','Same as the other photos'],['zoom','Slow zoom in'],['none','Keep it still']]:[['','Same effect as the rest'],...FX,['replay','Then replay it in slow motion']]).map(([v,t])=>el('option',{value:v,textContent:t,selected:v===(s.fx||'')}))),el('input',{className:'cap',value:s.cap||'',placeholder:'Caption, if you want one',ariaLabel:'Caption for '+where(s),oninput:e=>{s.cap=e.target.value}}))}));
  for(const c of document.querySelectorAll('.cap'))c.setAttribute('list','captions');
  $('total').textContent=clock(picked.reduce((a,s)=>a+s.len*(s.fx==='replay'?3:1),0));$('hint').textContent=picked.length?picked.length+' moments. The number is how many seconds each one lasts.':'Nothing picked yet.'}
-$('stars').onclick=()=>{for(const s of shots)if(s.star&&!picked.includes(s))picked.push(s);draw()};
+$('stars').onclick=()=>{for(const s of shots)if(s.star&&!picked.includes(s))picked.push(s);mix();draw()};
+const byHand=()=>{$('photoorder').value='own';$('mix').hidden=true};      // moving something past a photo keeps your order from then on
+$('photoorder').onchange=()=>{$('mix').hidden=$('photoorder').value!=='mixed';mix();draw()};
+$('mix').onclick=()=>{mix();draw()};
 $('clear').onclick=()=>{picked.length=0;draw()};
 function plan(){const o=['folder: '+D.folder];for(const k of ['title','subtitle','date','place','end','music','sound','look','transition','effect','for'])o.push(k+': '+($(k).value.trim()||(k==='music'?'none':'')));if(!$('photobox').hidden)o.push('photo zoom: '+$('photozoom').value);if(!$('startbox').hidden)o.push('music start: '+$('musicstart').value.trim());o.push('');
  for(const s of picked){const at=Math.max(0,Math.min(s.start,s.max-s.len*speed(s))),l=[s.file,clock(Math.floor(at*10)/10),s.len],c=(s.cap||'').trim();if(s.fx||c)l.push(s.fx||'');if(c)l.push(c);o.push(l.join(' | '))};return o.join('\n')+'\n'}

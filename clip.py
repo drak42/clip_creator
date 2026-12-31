@@ -823,7 +823,7 @@ moment: 4
 # one = a single clip from all the videos added together. each = a clip for every video.
 clips: one
 
-# Photos: none, some to put a few between the video moments, or all to use as many as fit.
+# Photos: none, some to mix in a few at random between the video moments, or all to use as many as fit.
 # They need clips: one. Each is shown for this many seconds, with a slow zoom if that is on.
 photos: some
 photo time: 3
@@ -935,8 +935,19 @@ def choose(rows, length, moment, focus_on=False):
     return [(rows[i][0], start, long, shot) for i, start, long, shot in sorted(got, key=lambda g: g[:2])]
 
 
+def scatter(moments, shown):
+    """Put photos at random places between the moments, which stay in order. Each photo gets its own stretch of the clip,
+    so they don't bunch up, and the clip starts with a moment. pick.html does the same."""
+    n, gaps = len(shown), len(moments) - (len(shown) < len(moments))        # the end is used only when every other gap is
+    after = {}
+    for k, p in enumerate(random.sample(shown, n)):
+        low = k * gaps // n
+        after.setdefault(random.randrange(low, max(low + 1, (k + 1) * gaps // n)), []).append(p)
+    return [x for i, m in enumerate(moments) for x in (m, *after.get(i, []))] if moments else [p for v in after.values() for p in v]
+
+
 def mix_in(rows, stills, ask):
-    """Pick video moments and photos, and spread the photos between the moments. Returns the same as choose()."""
+    """Pick video moments and photos, and mix the photos in. Returns the same as choose()."""
     length, moment, each, focus_on = ask['length'], ask['moment'], min(ask['photo time'], ask['length']), bool(ask['focus'])
     fit = max(1, int(length / each))
     good = [r for r in stills if ask['photos'] == 'all' or (r[2][0]['score'] > 0 and (not focus_on or r[2][0]['match'] >= 0.5))]
@@ -949,8 +960,7 @@ def mix_in(rows, stills, ask):
         n = min(len(good), max(n, min(n + spare, len(picks)))) if picks else len(good)
     best = {id(r) for r in good[:n]}
     shown = [(f, 0, each, shots[0]) for f, _, shots in (r for r in stills if id(r) in best)]
-    order = [((i + .5) / len(group), k, p) for k, group in enumerate((picks, shown)) for i, p in enumerate(group)]
-    return [p for *_, p in sorted(order, key=lambda x: x[:2])]
+    return scatter(picks, shown)
 
 
 def auto_clip(files, home, ask, say):
