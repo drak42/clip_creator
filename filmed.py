@@ -98,7 +98,10 @@ def details(tags, gopro=False, track=b''):
             from zoneinfo import ZoneInfo
             when = when.astimezone(ZoneInfo(near[2]))
         except Exception:                               # place not known, or Windows without time zones: use this computer's
-            when = when.astimezone()
+            try:
+                when = when.astimezone()
+            except (OSError, OverflowError, ValueError):        # a date this computer cannot handle: Windows refuses 1904
+                when = None
     # A camera whose clock was never set gives a date like 1 January 2015.
     good = when and 2005 <= when.year and when.replace(tzinfo=None) < datetime.now() + timedelta(days=2) \
         and not (gopro and not gps and (when.month, when.day) == (1, 1) and when.year <= 2016)

@@ -251,7 +251,7 @@ class Clip(unittest.TestCase):
         self.assertEqual(filmed.line('none', 'My spot', [found]), 'My spot')
         self.assertEqual(filmed.details({'creation_time': '2024-03-19T23:30:44.000000Z'}, gopro=True)['date'], date(2024, 3, 19))
         for bad in ({}, {'location': '+00.0000+000.0000/'}, {'location': '-40.0+160.0/'}, {'location': '+95.0+010.0/'}, {'location': 'rubbish'},
-                    {'creation_time': '1904-01-01T00:00:00Z'}, {'creation_time': 'x'}, {'creation_time': '2990-01-01T00:00:00Z'}):
+                    {'creation_time': '1904-01-01T00:00:00Z'}, {'creation_time': '0001-01-01T00:00:00+1400'}, {'creation_time': 'x'}, {'creation_time': '2990-01-01T00:00:00Z'}):
             self.assertEqual(filmed.details(bad), {'date': None, 'place': None}, bad)
         self.assertIsNone(filmed.details({'creation_time': '2015-01-01T00:01:00Z'}, gopro=True)['date'])      # its clock was never set
         a, b, c = date(2026, 12, 30), date(2026, 12, 31), date(2027, 1, 2)
