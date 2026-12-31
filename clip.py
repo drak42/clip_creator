@@ -936,7 +936,7 @@ def make(a):
         outs = []
         for i, kind in enumerate(kinds):
             if kind == 'whatsapp':
-                g.append(f'[p{i}]scale={'720:1280' if upright else '1280:720'}{f",framestep={step}" if step > 1 else ""}[q{i}]')
+                g.append(f'[p{i}]scale={"720:1280" if upright else "1280:720"}{f",framestep={step}" if step > 1 else ""}[q{i}]')
                 enc = ['-preset', 'fast', '-b:v', f'{rate}k', '-maxrate', f'{rate}k', '-bufsize', f'{rate}k']
             else:
                 g.append(f'[p{i}]null[q{i}]')

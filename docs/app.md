@@ -25,7 +25,7 @@ You need Python 3.10 or newer, and FFmpeg (see the [README](../README.md)). Some
 1. Choose the folder your videos and photos are in. Untick **Show photos as well** to leave photos out.
 2. If you like, say which videos to use, and what to star, such as `rc cars`.
 3. Press **Look through the videos**. A page opens in your browser.
-4. Click the moments and photos you want. Click a star to add something to your shortlist, or take it off. Then set the words, music and effects.
+4. Click the moments and photos you want. Click a star to add something to your shortlist, or take it off. Then set the words, places, music, effects and shape.
 5. Press **Quick draft** on the page to check it, then **Build the clip**. Leave the app open while it works. Each one opens when it is ready, and is saved in Downloads, or where the second tab says.
 6. To share it, press **Put it on YouTube** or **Put it on Instagram**. See [sharing](#share-a-clip).
 
@@ -55,7 +55,7 @@ An [upright clip](user-guide.md#upright-clips) of up to 3 minutes goes on YouTub
 ![The watch folder tab](media/app-watch.png)
 
 1. Choose a folder, or type the name of a new one.
-2. Set what you want: what clips are about, length, words, date and place, music, look, effects and photos.
+2. Set what you want: what clips are about, length, words, date and place, music, look, effects, photos and shape.
 3. Leave **Let me check the moments** ticked to see what was chosen before a clip is built. A page opens with the moments and words already filled in. Change what you like, then build it from the page. Untick it to have the clip built straight away.
 4. Press one of these:
 
@@ -72,6 +72,7 @@ The settings are kept in `clip.txt` in that folder, so each watch folder has its
 ## Good to know
 
 - **Progress** is shown at the bottom, along with the reason if something doesn't work.
+- **The page is only for this computer.** Its address starts with `127.0.0.1`, which other computers can't reach. If you close the app, the page stops working: open the app again and press **Open the page again**.
 - **One job runs at a time.** Press **Stop** to end it.
 - **The bar shows how far it is,** with a rough guess of the time left above it. Watching a folder shows this only while it is working on something.
 - **Folders inside a watch folder** are looked in too.

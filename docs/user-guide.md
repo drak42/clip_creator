@@ -28,7 +28,7 @@ There are two ways to make a clip. On Windows, type `.venv\Scripts\python` where
        .venv/bin/python clip.py scan "/path/to/videos"
 
 2. **Open the page it made,** `work/pick.html`, in your browser.
-3. **Click the pictures you want.** You can [star them first](#stars) to make a shortlist. On the right, set the order, length, words, music and effects.
+3. **Click the pictures you want.** You can [star them first](#stars) to make a shortlist. On the right, set the order, length, words, places, music, effects and shape.
 4. **Press Save plan.** Your browser saves `plan.txt`, usually in Downloads.
 5. **Check it with a quick draft,** then build the real one:
 
@@ -102,7 +102,7 @@ The plan is the file the page saves, usually `plan.txt` in your Downloads folder
 
 | Switch | Usually | What it does |
 |---|---|---|
-| `--draft` | off | makes a small, rough version quickly so you can check it. It ignores `for`, and its name ends in `-draft` |
+| `--draft` | off | makes a small, rough version quickly so you can check it. It ignores `for`, and its name ends in `-draft`, or `-draft-upright` for an upright clip |
 | `--out FOLDER` | next to the plan | where to save the clip |
 
 Clips are named after the plan: `plan.txt` makes `plan-youtube.mp4`. If that name is taken, the next is `plan-youtube-2.mp4`. Nothing is overwritten.
@@ -295,6 +295,8 @@ For YouTube Shorts and Instagram Reels, choose **Upright** under **Shape** on th
 
     shape: upright
 
+![An upright clip](media/upright.jpg)
+
 Wide videos and photos fill the screen, which loses about two thirds of the picture at the sides. If what matters isn't in the middle, choose the part to keep under that moment on the page. In a plan, put `left`, `middle`, `right` or `whole` with the moment's effect:
 
     GOPR0012.MP4 | 2:15 | 5 | left
@@ -414,6 +416,8 @@ To show where each moment was taken while it plays, in the top right corner, add
 
     place on moments: on
 
+![A place in the top right corner](media/place.jpg)
+
 It works with or without the intro. Videos and photos that don't say where they were taken show no place, unless you type one.
 
 **To type a place,** use the box under each moment on the page. It is for the whole file, so every moment from it gets the same place. To do a folder at once, use **Place for everything in**. The page remembers what you type for the next time you look at that folder.
@@ -446,7 +450,7 @@ Use `.` for everything. A file's own place comes before its folder's, and what y
 - **Start** can be `95`, `1:35` or `1:02:03`.
 - **Seconds** is how long the moment lasts in the finished clip.
 - **For a photo,** put `0:00` as the start, as in `summit.jpg | 0:00 | 3`. Its effect can be `zoom` or `none`.
-- **Effect** is optional: `slow`, `fast`, `zoom`, `replay` or `none`. You can also give a speed from 0.25 to 8, such as `1.5`, and join them: `1.5 zoom`. A 4 second moment at `fast` uses 8 seconds of the video.
+- **Effect** is optional: `slow`, `fast`, `zoom`, `replay` or `none`. You can also give a speed from 0.25 to 8, such as `1.5`, and join them: `1.5 zoom`. In an [upright clip](#upright-clips), add `left`, `middle`, `right` or `whole`. A 4 second moment at `fast` uses 8 seconds of the video.
 - **Caption** is optional: words shown at the top left while that moment plays. Leave the effect empty if you only want a caption: `video.mp4 | 1:35 | 4 | | Nice line`.
 
 Lines that start with `#` are ignored. If `folder` or `music` isn't a full path, it is taken from where the plan is.
@@ -476,5 +480,8 @@ If you report a problem, say which version you have. It is in the app's title ba
 | Scanning is slow | Copy the videos to your computer first, use `--only`, or raise `--every`. Videos with few keyframes take longer. |
 | `… is a HEIC photo, which needs one more part` | Run `.venv/bin/pip install -r requirements.txt` again, or press **Set up** in the app. |
 | Photos aren't used in a watch folder | Check `log.txt` in `clips`. They need `clips: one`, and with `photos: some` they wait for videos. |
-| No date or place is shown | The videos may not have them. Type your own. |
+| No date or place is shown | The videos may not have them. Type your own. Check that one of the two place settings is on. |
+| The page has no **Build the clip** button | It only appears when the app opens the page. Press **Open the page again** in the app, or use **Save plan**. |
+| The page says the app is not answering | Open the app again and press **Open the page again**. |
+| The car is cut off in an upright clip | Choose the side to keep under that moment, or show it all. See [upright clips](#upright-clips). |
 | Building is slow | A full-quality clip can take several minutes, and a long one much more. The percentage shows how far it is. Check it with `--draft` first. |
