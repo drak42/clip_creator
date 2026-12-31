@@ -3,7 +3,7 @@ import argparse, contextlib, io, json, os, re, shutil, struct, sys, tempfile, th
 from pathlib import Path
 from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-import clip, focus, filmed
+import clip, focus, filmed, photos
 
 
 class Clip(unittest.TestCase):
@@ -189,6 +189,133 @@ class Clip(unittest.TestCase):
         self.assertTrue(all(y[1] - x[1] >= 4 for x, y in zip(plain, plain[1:])))
         self.assertTrue(all(0 <= g[1] <= 56 for g in plain))
         self.assertEqual(clip.choose([(Path('c'), 9, [shot(3, .2, .1)])], 8, 4, True), [])
+
+        # Equal scores are shared between the videos, not all taken from the first.
+        rows = [(Path(n), 60, [shot(t, 1) for t in range(3, 60, 6)]) for n in 'abcd']
+        self.assertEqual({g[0].name for g in clip.choose(rows, 16, 4)}, set('abcd'))
+
+    def picture_file(self, path, size, colour='#c02020', **more):
+        from PIL import Image, ImageDraw
+        im = Image.new('RGB', size, colour)
+        d = ImageDraw.Draw(im)
+        for x in range(0, size[0], 40):                         # some detail, so it isn't passed over as blurred
+            d.line((x, 0, x, size[1]), 'white', 6)
+        d.rectangle((size[0] // 4, size[1] // 4, size[0] * 3 // 4, size[1] * 3 // 4), colour)
+        im.save(path, **more)
+        return path
+
+    def test_photo_frames(self):
+        from PIL import Image, ImageChops
+        d = self.d / 'frames'
+        d.mkdir()
+        exif = Image.Exif()
+        exif[274] = 6                                           # a phone held upright saves it on its side
+        side = self.picture_file(d / 'side.jpg', (2000, 1000), quality=95, exif=exif)
+        self.assertEqual(photos.load(side, (4000, 4000)).size, (1000, 2000))
+        photos.frame(side, d / 'side.png', (960, 540), False)
+        im = Image.open(d / 'side.png').convert('RGB')
+        self.assertEqual(im.size, (960, 540))
+        r, g, b = im.getpixel((480, 270))
+        self.assertTrue(r > 170 and g < 60 and b < 60, (r, g, b))
+        self.assertLess(im.getpixel((60, 270))[0], 150)         # the blurred, darker copy at the sides
+        self.assertGreater(sum(im.getpixel((60, 270))), 20)     # and not black
+        self.picture_file(d / 'wide.png', (1600, 900))
+        photos.frame(d / 'wide.png', d / 'w.png', (960, 540), True)
+        self.assertGreater(Image.open(d / 'w.png').getpixel((400, 270))[0], 170)
+        see = Image.new('RGBA', (900, 900), (0, 0, 0, 0))
+        see.save(d / 'see through.png')
+        self.assertEqual(photos.load(d / 'see through.png', (900, 900)).getpixel((5, 5)), (20, 24, 29))
+        (d / 'half.jpg').write_bytes(side.read_bytes()[:3000])
+        (d / 'not.jpg').write_bytes(b'not a photo')
+        (d / 'other.jpg').write_bytes(b'%!PS-Adobe-3.0 EPSF-3.0\n%%BoundingBox: 0 0 9 9\n')     # only real photo kinds are opened
+        for n in ('half.jpg', 'not.jpg', 'other.jpg'):
+            self.assertRaises(clip.Problem, clip.probe, d / n)
+        if photos.heic():
+            self.picture_file(d / 'phone.heic', (1200, 900))
+            self.assertEqual(photos.load(d / 'phone.heic', (1200, 900)).size, (1200, 900))
+        with mock.patch.object(photos, 'heic', lambda: False):
+            self.assertRaisesRegex(clip.Problem, 'HEIC', clip.probe, d / 'phone.heic')
+
+    def test_photos_in_a_clip(self):
+        d = self.d / 'mixed'
+        d.mkdir()
+        shutil.copy(self.d / 'with sound.mp4', d / 'v.mp4')
+        self.picture_file(d / 'p.png', (600, 900))
+        before = (d / 'p.png').read_bytes()
+        for zoom in ('on', 'off'):
+            (d / f'{zoom}.txt').write_text(f'music: none\nsound: 50\nlook: plain\ntransition: fade\neffect: slow\nphoto zoom: {zoom}\n'
+                                           'p.png | 0:00 | 3 | | Hi\nv.mp4 | 0:01 | 2\np.png | 0 | 1.5 | none\n', encoding='utf-8')
+            made = clip.make(argparse.Namespace(plan=str(d / f'{zoom}.txt'), out=None, draft=True))[0]
+            self.assertAlmostEqual(clip.probe(made)['seconds'], 6.5, delta=.1)
+            self.assertTrue(clip.probe(made)['audio'])
+            a, b = self.picture(made, .8), self.picture(made, 2.6)
+            r, g, _ = b.getpixel((480, 270))
+            self.assertTrue(abs(r - 0xc0) < 14 and abs(g - 0x20) < 14, (r, g))      # the colours are right
+            edge = lambda im: next(x for x in range(480) if im.getpixel((x, 270))[0] > 215)       # where the photo starts
+            (self.assertGreater if zoom == 'on' else self.assertAlmostEqual)(edge(a), edge(b), **({} if zoom == 'on' else {'delta': 1}))
+        self.assertEqual((d / 'p.png').read_bytes(), before)
+        for bad in ('slow', 'replay', '1.5 zoom'):
+            (d / 'bad.txt').write_text(f'p.png | 0 | 2 | {bad}', encoding='utf-8')
+            with self.assertRaisesRegex(clip.Problem, 'zoom or none'):
+                clip.make(argparse.Namespace(plan=str(d / 'bad.txt'), out=None, draft=True))
+        self.assertRaisesRegex(clip.Problem, 'Photo not found', clip.read_plan, self.plan('gone.jpg | 0 | 1'))
+        self.assertRaises(clip.Problem, clip.read_plan, self.plan('photo zoom: maybe\ntall.mp4 | 0 | 1'))
+
+    def test_photo_details(self):
+        from datetime import date
+        from PIL import Image
+        exif = Image.Exif()
+        exif.get_ifd(0x8769)[0x9003] = '2026:12:31 00:30:00'
+        exif.get_ifd(0x8825).update({1: 'S', 2: (38.0, 15.0, 36.0), 3: 'E', 4: (175.0, 6.0, 0.0)})
+        p = self.picture_file(self.d / 'when.jpg', (800, 600), exif=exif)
+        self.assertEqual(clip.when_where(p), {'date': date(2026, 12, 31), 'place': ('Te Kuiti', 'New Zealand')})
+        none = {'date': None, 'place': None}
+        self.assertEqual(clip.when_where(self.picture_file(self.d / 'bare.jpg', (800, 600))), none)
+        for taken, gps in (('0000:00:00 00:00:00', {}), (None, {1: 'S', 2: 'x', 3: 'E', 4: ()}), ('2990:01:01 00:00:00', {2: (0, 0, 0), 4: (0, 0, 0)})):
+            self.assertEqual(filmed.photo(taken, gps), none)
+
+    def test_mix_in(self):
+        shot = lambda t, s, m=1: {'t': t, 'score': s, 'match': m}
+        films = [(Path(n), 60, [shot(t, .8) for t in range(3, 60, 3)]) for n in 'ab']
+        stills = [(Path(f'{n}.jpg'), 0, [shot(0, .1 * n + .01, .1 * n)]) for n in range(10)]
+        ask = {'length': 60.0, 'moment': 4.0, 'photo time': 3.0, 'focus': '', 'photos': 'some'}
+        kind = lambda got: ''.join('p' if g[0].suffix else 'v' for g in got)
+        got = clip.mix_in(films, stills, ask)
+        self.assertEqual(kind(got).count('p'), 5)
+        self.assertNotIn('pp', kind(got))
+        self.assertTrue(50 <= sum(g[2] for g in got) <= 63)
+        self.assertEqual([g[0].stem for g in got if g[0].suffix], list('56789'))        # the best ones, in their own order
+        self.assertEqual(kind(clip.mix_in(films, stills, {**ask, 'photos': 'all'})).count('p'), 10)
+        self.assertEqual({g[0].stem for g in clip.mix_in([], stills, {**ask, 'focus': 'x'})}, set('56789'))
+        self.assertEqual(kind(clip.mix_in([], stills, {**ask, 'photos': 'all', 'length': 6.0})), 'pp')
+        self.assertEqual(kind(clip.mix_in(films, [], ask)), 'v' * 15)
+
+    def test_watch_photos(self):
+        d = self.folder('wp', 'photo time: 1\nmusic: none\n')
+        for n in ('a', 'b'):
+            self.picture_file(d / f'{n}.jpg', (900, 600))
+        log = lambda: (d / 'clips' / 'log.txt').read_text(encoding='utf-8')
+        with mock.patch.object(clip, 'make', return_value=[]) as made:
+            go = lambda: clip.main(['watch', str(d), '--once'])
+            go()
+            self.assertEqual(made.call_count, 0)
+            self.assertIn('waiting for some videos', log())
+            shutil.copy(self.d / 'tall.mp4', d / 'v.mp4')
+            go()
+            go()
+            self.assertEqual(made.call_count, 1)                        # the photos went with the video, once
+            plan = next(p for p in (d / 'clips').glob('*.txt') if p.name != 'log.txt')
+            self.assertEqual(sorted({c['path'].name for c in clip.read_plan(plan)[1]}), ['a.jpg', 'v.mp4'])
+            self.picture_file(d / 'c.jpg', (900, 600))
+            (d / 'clip.txt').write_text('length: 4\nmoment: 2\nphotos: none', encoding='utf-8')
+            go()
+            (d / 'clip.txt').write_text('length: 4\nmoment: 2\nclips: each', encoding='utf-8')
+            go()
+            self.assertIn('because they need "clips: one"', log())
+            self.assertEqual(made.call_count, 1)
+            (d / 'clip.txt').write_text('length: 4\nmoment: 2\nphotos: all', encoding='utf-8')
+            go()
+            self.assertEqual(made.call_count, 2)                        # photos alone, as asked
 
     def folder(self, name, request='', *videos):
         d = self.d / name
@@ -445,6 +572,13 @@ class Clip(unittest.TestCase):
         data = json.loads(re.search(r'const D=(.*?),\$=', page).group(1))
         self.assertEqual({v['file']: len(v['shots']) for v in data['videos']}, {'tall.mp4': 5, 'with sound.mp4': 9})
         self.assertTrue(all((w / s['img']).is_file() for v in data['videos'] for s in v['shots']))
+        self.picture_file(d / 'tall.mp4 still.jpg', (600, 900))
+        self.picture_file(d / 'tall.mp4 icon.jpg', (90, 60))
+        for photo, want in (('yes', {'tall.mp4': False, 'tall.mp4 still.jpg': True}), ('no', {'tall.mp4': False})):
+            clip.main(['scan', str(d), '--out', str(w), '--every', '1', '--only', 'tall.mp4', '--photos', photo, '--suggest', '3'])
+            data = json.loads(re.search(r'const D=(.*?),\$=', (w / 'pick.html').read_text(encoding='utf-8')).group(1))
+            self.assertEqual({v['file']: v['photo'] for v in data['videos']}, want)
+            self.assertEqual(sum(s['star'] for v in data['videos'] for s in v['shots']), 3)      # never more than asked for
 
     def test_zz_originals_untouched(self):
         for n, b in self.before.items():

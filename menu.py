@@ -14,7 +14,9 @@ PYTHON = HERE / '.venv' / ('Scripts/python.exe' if os.name == 'nt' else 'bin/pyt
 CHANGES = {'cut': 'straight cut', 'fade': 'fade into each other', 'black': 'fade through black', 'white': 'flash of white',
            'wipe': 'wipe', 'slide': 'slide', 'circle': 'opening circle', 'mix': 'a mix'}
 EFFECTS = {'none': 'no effect', 'zoom': 'slow zoom in', 'slow': 'slow motion', 'slow zoom': 'slow motion and zoom', 'fast': 'double speed'}
-DETAILS = {'none': 'No', 'auto': 'Yes, from the videos'}
+DETAILS = {'none': 'No', 'auto': 'Yes, found automatically'}
+PHOTOS = {'some': 'Put a few between the video moments', 'all': 'Use as many as fit', 'none': 'No photos'}
+ZOOM = {'on': 'Yes, a slow zoom in', 'off': 'No, keep them still'}
 TARGETS = {'youtube': 'YouTube', 'whatsapp': 'WhatsApp', 'youtube whatsapp': 'both'}
 
 
@@ -145,8 +147,8 @@ def has(*modules):
 
 def ready(focus=''):
     """Offer to install anything missing. Goes back to the menu if the person says no."""
-    if not has('PIL'):
-        if not yes('\nclip_creator needs setting up first. Do it now?', True):
+    if not has('PIL', 'pillow_heif'):
+        if not yes('\nclip_creator needs some parts installing first. Do it now?', True):
             raise Back
         if not PYTHON.is_file():
             print('Making its own Python folder (.venv)...', flush=True)
@@ -171,14 +173,16 @@ def ready(focus=''):
 
 def scan():
     last = recall()
-    folder = path('\nFolder your videos are in (you can drag it here)', last.get('videos', ''))
-    only = words('Only videos with this in the name, such as 3885. Leave empty for all')
+    folder = path('\nFolder your videos and photos are in (you can drag it here)', last.get('videos', ''))
+    only = words('Only those with this in the name, such as 3885. Leave empty for all')
     focus = words('Star moments that show, such as rc cars or horses, person. Leave empty for the liveliest')
     args, out = [], HERE / 'work'
     if yes('Change anything else? Most people can say no'):
         args += ['--every', f'{number("Seconds between pictures", 6, .5):g}']
         args += ['--suggest', f'{number("How many moments to star", 20, 0):.0f}']
         args += ['--jobs', f'{number("Pictures to take at once", 4, 1, 16):.0f}']
+        if not yes('Show photos as well as videos?', True):
+            args += ['--photos', 'no']
         if yes('List songs from a folder of your own?'):
             args += ['--music', path('Music folder', last.get('music', ''))]
             remember(music=args[-1])
@@ -274,6 +278,10 @@ def settings(file):
     new['length'] = f'{number("Length of the clip, in seconds", as_number("length"), 1, 1800):g}'
     new['moment'] = f'{number("Length of each moment, in seconds", min(as_number("moment"), float(new["length"])), 1, float(new["length"])):g}'
     new['clips'] = pick('How many clips?', {'one': 'One from all the videos added together', 'each': 'One for every video'}, now['clips'])
+    new['photos'] = pick('Photos?', PHOTOS, now['photos'].lower()) if new['clips'] == 'one' else now['photos']
+    if new['clips'] == 'one' and new['photos'] != 'none':
+        new['photo time'] = f'{number("Seconds to show each photo", as_number("photo time"), 1, 60):g}'
+        new['photo zoom'] = pick('Zoom in slowly on photos?', ZOOM, now['photo zoom'].lower())
     new['title'] = words('\nTitle', now['title'])
     new['subtitle'] = words('Smaller line under it', now['subtitle']) if new['title'] else ''
     new['end'] = words('End title', now['end'])
@@ -309,7 +317,7 @@ def watch():
     if fresh or yes('Change what it makes?'):
         settings(file)
     how = pick('What now?', {'on': 'Keep watching, until I press Ctrl+C', '--once': 'Make a clip from what is there now, then stop',
-                             '--redo': 'Do that again for every video, even ones already used', '': 'Nothing, back to the menu'}, 'on')
+                             '--redo': 'Do that again with everything, even those already used', '': 'Nothing, back to the menu'}, 'on')
     if not how:
         return
     try:
@@ -319,7 +327,7 @@ def watch():
         return
     ready(focus)
     if how == 'on':
-        print(f'\nCopy videos into {home}\nClips will appear in {home / "clips"}')
+        print(f'\nCopy videos and photos into {home}\nClips will appear in {home / "clips"}')
         go('watch', home)
         return
     if go('watch', home, '--once', *(['--redo'] if how == '--redo' else [])) and (home / 'clips').is_dir() and yes('\nOpen the clips folder?', True):

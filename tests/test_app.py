@@ -60,6 +60,8 @@ class Window(unittest.TestCase):
         self.a.page_folder.set(str(self.d / 'pages'))
         self.assertEqual(self.ran(self.a.scan), ['scan', str(self.d / 'my videos'), '--only', '3885', '3886', '--focus', 'rc cars, horses',
                                                  '--every', '6', '--suggest', '0', '--jobs', '4', '--out', str(self.d / 'pages')])
+        self.a.stills.set(False)
+        self.assertEqual(self.ran(self.a.scan)[-4:-2], ['--photos', 'no'])
         self.a.jobs.set('lots')
         self.refused(self.a.scan, 'Pictures at once')
         self.refused(self.a.open_page, 'no page yet')
@@ -77,12 +79,12 @@ class Window(unittest.TestCase):
         w = self.d / 'Drop'
         self.a.home.set(str(w))
         self.a.fill({'focus': 'rc cars', 'length': '30', 'moment': '5', 'clips': 'each', 'title': 'Trail | day: 1', 'music': 'driving', 'date': 'auto', 'place': 'Woodhill Forest',
-                     'look': 'black and white', 'transition': 'mix', 'effect': 'slow zoom', 'for': 'whatsapp, youtube'})
+                     'look': 'black and white', 'transition': 'mix', 'effect': 'slow zoom', 'photos': 'all', 'photo time': '2', 'photo zoom': 'off', 'for': 'whatsapp, youtube'})
         self.assertEqual(self.ran(lambda: self.a.watch('--once', '--redo')), ['watch', str(w), '--once', '--redo'])
         self.assertEqual(self.ran(self.a.watch), ['watch', str(w)])
         got = clip.read_request(w / 'clip.txt')
         want = {'focus': 'rc cars', 'length': 30, 'moment': 5, 'clips': 'each', 'title': 'Trail | day: 1', 'end': 'Thanks for watching', 'music': 'driving', 'date': 'auto', 'place': 'Woodhill Forest',
-                'look': 'black and white', 'transition': 'mix', 'effect': 'slow zoom', 'for': 'youtube whatsapp'}
+                'look': 'black and white', 'transition': 'mix', 'effect': 'slow zoom', 'photos': 'all', 'photo time': 2, 'photo zoom': 'off', 'for': 'youtube whatsapp'}
         self.assertEqual({k: got[k] for k in want}, want)
         text = (w / 'clip.txt').read_text(encoding='utf-8')
         self.assertIn('# How long the clip should be', text)

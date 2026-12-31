@@ -27,15 +27,15 @@ Type a number and press Enter.
 
 ## Choose the moments yourself
 
-1. Choose **1**. Say which folder your videos are in, and what to star if you like. The page opens in your browser.
-2. Click the moments you want, set the words, music and effects, and press **Save plan**.
+1. Choose **1**. Say which folder your videos and photos are in, and what to star if you like. The page opens in your browser.
+2. Click the moments and photos you want, or star them first to make a shortlist. Then set the words, music and effects, and press **Save plan**.
 3. Back in the menu, choose **2**. Your newest plan is first in the list.
 4. Make a quick draft, watch it, then say yes to build the real one.
 
 ## Have clips made for you
 
 1. Choose **3** and give it a folder. Any folder will do, and a new one is made if it isn't there.
-2. Answer the questions about length, words, date and place, music, look and effects. They are saved in `clip.txt` in that folder. To change them later, choose **4**.
+2. Answer the questions about length, photos, words, date and place, music, look and effects. They are saved in `clip.txt` in that folder. To change them later, choose **4**.
 3. Choose **Keep watching** and copy videos in, or make a clip straight away from what is already there.
 
 Clips appear in the `clips` folder inside it. Press Ctrl+C to stop watching.

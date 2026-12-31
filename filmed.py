@@ -103,9 +103,27 @@ def details(tags, gopro=False, track=b''):
             except (OSError, OverflowError, ValueError):        # a date this computer cannot handle: Windows refuses 1904
                 when = None
     # A camera whose clock was never set gives a date like 1 January 2015.
-    good = when and 2005 <= when.year and when.replace(tzinfo=None) < datetime.now() + timedelta(days=2) \
-        and not (gopro and not gps and (when.month, when.day) == (1, 1) and when.year <= 2016)
+    good = likely(when) and not (gopro and not gps and (when.month, when.day) == (1, 1) and when.year <= 2016)
     return {'date': when.date() if good else None, 'place': near[:2] if near else None}
+
+
+def likely(when):
+    return when and 2005 <= when.year and when.replace(tzinfo=None) < datetime.now() + timedelta(days=2)
+
+
+def photo(taken, gps):
+    """The same as details(), from what a camera saves in a photo. The time is already the local one."""
+    near = when = None
+    try:
+        when = datetime.strptime(str(taken).strip('\0 ')[:19], '%Y:%m:%d %H:%M:%S')
+    except ValueError:
+        pass
+    try:
+        spot = [sum(float(v) / 60 ** i for i, v in enumerate(gps[k])) * (-1 if str(gps[k - 1]).strip('\0 ').upper() in ('S', 'W') else 1) for k in (2, 4)]
+        near = nearest(*spot) if sound(spot) else None
+    except (KeyError, TypeError, ValueError, ZeroDivisionError):
+        pass
+    return {'date': when.date() if likely(when) else None, 'place': near[:2] if near else None}
 
 
 def dates(days):

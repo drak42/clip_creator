@@ -20,9 +20,11 @@ CLIPS = {'one': 'One from all the videos added', 'each': 'One for every video'}
 LOOKS = {k: k.capitalize() for k in clip.LOOKS}
 CHANGES = {k: v.capitalize() for k, v in menu.CHANGES.items()}
 EFFECTS = {k: v.capitalize() for k, v in menu.EFFECTS.items()}
-DETAILS = {'none': 'Not shown', 'auto': 'From the videos'}
+DETAILS = {'none': 'Not shown', 'auto': 'Found automatically'}
+PHOTOS = {'some': 'A few between the moments', 'all': 'As many as fit', 'none': 'No photos'}
+ZOOM = {'on': 'Slow zoom in', 'off': 'Keep still'}
 TARGETS = {**menu.TARGETS, 'youtube whatsapp': 'Both'}
-START = {'focus': '', 'length': '60', 'moment': '4', 'clips': 'one', 'title': '', 'subtitle': '', 'date': 'none', 'place': 'none', 'end': 'Thanks for watching', 'music': 'auto',
+START = {'focus': '', 'length': '60', 'moment': '4', 'clips': 'one', 'photos': 'some', 'photo time': '3', 'photo zoom': 'on', 'title': '', 'subtitle': '', 'date': 'none', 'place': 'none', 'end': 'Thanks for watching', 'music': 'auto',
          'music start': '0:00', 'sound': '0', 'look': 'vivid', 'transition': 'cut', 'effect': 'none', 'for': 'youtube'}
 
 
@@ -95,7 +97,7 @@ class App:
                 self.buttons.append(b)
 
     def scan_tab(self, last):
-        f = self.page('1. Pick moments', 'Look through a folder of videos. A page then opens in your browser, where you pick the moments, wording, music and effects.')
+        f = self.page('1. Pick moments', 'Look through a folder of videos and photos. A page then opens in your browser, where you pick the moments, wording, music and effects.')
         self.videos, _ = self.entry(f, 1, 'Folder of videos', last.get('videos', ''), self.folder)
         self.only, _ = self.entry(f, 2, 'Only names with')
         self.star, _ = self.entry(f, 3, 'Star moments showing')
@@ -103,9 +105,11 @@ class App:
         self.every, _ = self.entry(f, 5, 'Seconds between pictures', '6', width=8)
         self.suggest, _ = self.entry(f, 6, 'Moments to star', '20', width=8)
         self.jobs, _ = self.entry(f, 7, 'Pictures at once', '4', width=8)
-        self.songs, _ = self.entry(f, 8, 'My music folder', last.get('music', ''), self.folder)
-        self.page_folder, _ = self.entry(f, 9, 'Put the page in', str(menu.HERE / 'work'), self.folder)
-        self.row_of_buttons(f, 10, ('Look through the videos', self.scan, False), ('Open the page again', self.open_page, True))
+        self.stills = tk.BooleanVar(value=True)
+        ttk.Checkbutton(f, text='Show photos as well', variable=self.stills).grid(row=8, column=1, sticky='w', pady=3)
+        self.songs, _ = self.entry(f, 9, 'My music folder', last.get('music', ''), self.folder)
+        self.page_folder, _ = self.entry(f, 10, 'Put the page in', str(menu.HERE / 'work'), self.folder)
+        self.row_of_buttons(f, 11, ('Look through the videos', self.scan, False), ('Open the page again', self.open_page, True))
 
     def make_tab(self, last):
         f = self.page('2. Build a clip', 'Choose the plan you saved from the page. The newest is first. Try a quick draft before the real one.')
@@ -122,7 +126,7 @@ class App:
         self.list_plans()
 
     def watch_tab(self, last):
-        f = self.page('Watch folder', 'Have clips made for you from any videos you put in a folder. Any folder will do, and a new one is made if you type its name.')
+        f = self.page('Watch folder', 'Have clips made for you from any videos and photos you put in a folder. Any folder will do, and a new one is made if you type its name.')
         self.home, e = self.entry(f, 1, 'Watch folder', last.get('watch', ''), lambda v: self.folder(v) and self.load())
         for event in ('<Return>', '<FocusOut>'):
             e.bind(event, lambda _: self.safely(self.load))
@@ -150,10 +154,13 @@ class App:
         s['look'] = self.choice(b, 4, 'Look', LOOKS, 'vivid')
         s['transition'] = self.choice(b, 5, 'Between moments', CHANGES, 'cut')
         s['effect'] = self.choice(b, 6, 'On every moment', EFFECTS, 'none')
-        s['for'] = self.choice(b, 7, 'Make it for', TARGETS, 'youtube')
+        s['photos'] = self.choice(b, 7, 'Photos', PHOTOS, 'some')
+        s['photo time'], _ = self.entry(b, 8, 'Each photo, seconds', width=8)
+        s['photo zoom'] = self.choice(b, 9, 'Photo movement', ZOOM, 'on')
+        s['for'] = self.choice(a, 9, 'Make it for', TARGETS, 'youtube')
         self.fill(START)
         self.row_of_buttons(f, 3, ('Start watching', lambda: self.watch(), False), ('Make a clip now', lambda: self.watch('--once'), False),
-                            ('Do every video again', lambda: self.watch('--once', '--redo'), False), ('Save settings', self.save, True),
+                            ('Do them all again', lambda: self.watch('--once', '--redo'), False), ('Save settings', self.save, True),
                             ('Open clips', self.open_clips, True))
         if self.home.get():
             self.safely(self.load)
@@ -209,7 +216,7 @@ class App:
         steps, pip = [], [menu.PYTHON, '-m', 'pip', 'install', '-q', '--disable-pip-version-check', '-r']
         if not menu.PYTHON.is_file():
             steps.append([sys.executable, '-m', 'venv', menu.HERE / '.venv'])
-        if not menu.has('PIL'):
+        if not menu.has('PIL', 'pillow_heif'):
             steps.append([*pip, menu.HERE / 'requirements.txt'])
         if focus and not menu.has('cv2', 'certifi'):
             steps.append([*pip, menu.HERE / 'requirements-focus.txt'])
@@ -332,7 +339,7 @@ class App:
         only, focus = self.only.get().replace(',', ' ').split(), self.star.get().strip()
         args = ['scan', folder, *(['--only', *only] if only else []), *(['--focus', focus] if focus else []),
                 '--every', self.number(self.every, 'Seconds between pictures', .5), '--suggest', self.whole(self.suggest, 'Moments to star', 0),
-                '--jobs', self.whole(self.jobs, 'Pictures at once', 1, 16)]
+                '--jobs', self.whole(self.jobs, 'Pictures at once', 1, 16), *([] if self.stills.get() else ['--photos', 'no'])]
         menu.remember(videos=folder)
         if self.songs.get().strip():
             args += ['--music', self.existing(self.songs, 'music folder')]
@@ -393,7 +400,7 @@ class App:
     # ---- the watch folder
 
     def fill(self, values):
-        shown = {'date': DETAILS, 'place': DETAILS, 'clips': CLIPS, 'look': LOOKS, 'transition': CHANGES, 'effect': EFFECTS, 'for': TARGETS}
+        shown = {'date': DETAILS, 'place': DETAILS, 'clips': CLIPS, 'look': LOOKS, 'transition': CHANGES, 'effect': EFFECTS, 'photos': PHOTOS, 'photo zoom': ZOOM, 'for': TARGETS}
         for k, v in values.items():
             if k == 'music':
                 known = v.lower() in MUSIC and v.lower() != 'file'
@@ -425,7 +432,8 @@ class App:
         new = {k: ' '.join(v.get().split()) for k, v in self.set.items()}
         new.update(length=self.number(self.set['length'], 'Clip length', 1, 1800), sound=self.number(self.set['sound'], 'Camera sound', 0, 100))
         new['moment'] = self.number(self.set['moment'], 'Each moment', 1, float(new['length']))
-        for k, options in (('date', DETAILS), ('place', DETAILS), ('clips', CLIPS), ('music', MUSIC), ('look', LOOKS), ('transition', CHANGES), ('effect', EFFECTS), ('for', TARGETS)):
+        new['photo time'] = self.number(self.set['photo time'], 'Each photo', 1, 60)
+        for k, options in (('date', DETAILS), ('place', DETAILS), ('clips', CLIPS), ('music', MUSIC), ('look', LOOKS), ('transition', CHANGES), ('effect', EFFECTS), ('photos', PHOTOS), ('photo zoom', ZOOM), ('for', TARGETS)):
             new[k] = key(options, k)
         if new['music'] == 'file':
             song = menu.tidy(self.song.get()) if self.song.get().strip() else None
@@ -448,7 +456,7 @@ class App:
     def watch(self, *switches):
         home = self.save()
         if not switches:
-            self.say(f'Copy videos into {home}\nClips will appear in {home / "clips"}. Press Stop when you have finished.\n')
+            self.say(f'Copy videos and photos into {home}\nClips will appear in {home / "clips"}. Press Stop when you have finished.\n')
         self.start(['watch', home, *switches], 'Making a clip' if switches else 'Watching', self.open_clips if switches else None,
                    bool(self.set['focus'].get().strip()))
 

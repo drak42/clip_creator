@@ -47,5 +47,5 @@ with tempfile.TemporaryDirectory() as t:
     for b in a.buttons:
         b.configure(state='disabled')
     a.stop_button.configure(state='normal')         # as it is while watching
-    shot('app-watch', 'Watching...', 'Watching\nCopy videos into ~/Movies/ClipDrop\nClips will appear in ~/Movies/ClipDrop/clips. Press Stop when you have finished.\n')
+    shot('app-watch', 'Watching...', 'Watching\nCopy videos and photos into ~/Movies/ClipDrop\nClips will appear in ~/Movies/ClipDrop/clips. Press Stop when you have finished.\n')
     root.destroy()

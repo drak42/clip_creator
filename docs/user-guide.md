@@ -10,7 +10,7 @@ This guide explains every command, switch and setting. Start with the [README](.
 - [scan](#scan-find-the-moments), [make](#make-build-a-clip), [watch](#watch-make-clips-automatically)
 - [All the settings](#all-the-settings)
 - [Common jobs](#common-jobs)
-- More about: [the watch folder](#watch-folder), [effects](#effects), [sound and music](#sound-and-music), [wording](#wording), [date and place](#date-and-place), [plans](#the-plan-line-by-line)
+- More about: [the watch folder](#watch-folder), [effects](#effects), [sound and music](#sound-and-music), [photos](#photos), [wording](#wording), [date and place](#date-and-place), [plans](#the-plan-line-by-line)
 - [If something goes wrong](#if-something-goes-wrong)
 
 ## How to use it
@@ -28,7 +28,7 @@ There are two ways to make a clip. On Windows, type `.venv\Scripts\python` where
        .venv/bin/python clip.py scan "/path/to/videos"
 
 2. **Open the page it made,** `work/pick.html`, in your browser.
-3. **Click the pictures you want.** On the right, set the order, length, words, music and effects.
+3. **Click the pictures you want.** You can [star them first](#stars) to make a shortlist. On the right, set the order, length, words, music and effects.
 4. **Press Save plan.** Your browser saves `plan.txt`, usually in Downloads.
 5. **Check it with a quick draft,** then build the real one:
 
@@ -48,7 +48,7 @@ The watch folder is **any folder you choose**. There is no switch for it and non
    To use `--focus`, first run `.venv/bin/pip install -r requirements-focus.txt` once. Or leave `--focus` out to get the liveliest moments.
 
 2. **Open `clip.txt`** in that folder and say what you want: length, titles, music, effects. Save it.
-3. **Copy videos into the folder.** Wait for the terminal to say `Finished`.
+3. **Copy videos into the folder,** and photos if you have some. Wait for the terminal to say `Finished`.
 4. **Find your clip** in the `clips` folder inside the watch folder.
 5. **Press Ctrl+C** in the terminal to stop.
 
@@ -87,8 +87,9 @@ It looks in the folder, and any folders inside it, then makes `pick.html`. Open 
 |---|---|---|
 | `--focus "rc cars"` | off | stars the moments that best match these words, instead of the liveliest ones. Separate different things with commas. See [Focus](#focus) |
 | `--only NAME NAME` | all videos | uses only videos with one of these in the file name. `--only 3885 3886` finds `GOPR3885.MP4` and `GP013886.MP4` |
+| `--photos no` | `yes` | leaves photos off the page |
 | `--every 3` | 6 | seconds between pictures. Lower finds shorter moments but takes longer. The lowest is 0.5 |
-| `--suggest 40` | 20 | how many moments to star. 0 means none |
+| `--suggest 40` | 20 | how many moments to star to begin with. 0 means none |
 | `--music FOLDER` | the `music` folder next to `clip.py` | lists the songs in this folder on the page as well |
 | `--out FOLDER` | `work` | where to put the page and its pictures. Use a different one to keep an earlier page |
 | `--jobs 2` | 4 | how many pictures to take at once. Lower it if the computer slows down |
@@ -136,6 +137,7 @@ These go in a plan or in a watch folder's `clip.txt`, one to a line, such as `lo
 | `look` | `vivid`, `plain`, `film`, `warm`, `cool`, `vintage`, `black and white` | `vivid` |
 | `transition` | `cut`, `fade`, `black`, `white`, `wipe`, `slide`, `circle`, `mix` | `cut` |
 | `effect` | `none`, `zoom`, `slow`, `fast`, `slow zoom` | `none` |
+| `photo zoom` | `on` to move in slowly on photos, or `off` | `on` |
 | `for` | `youtube`, `whatsapp`, or both | `youtube` |
 
 Only in a plan:
@@ -152,6 +154,8 @@ Only in `clip.txt`:
 | `length` | seconds, up to 1800 | 60 |
 | `moment` | seconds for each moment, at least 1 | 4 |
 | `clips` | `one` from all the videos added together, or `each` | `one` |
+| `photos` | `none`, `some` for a few between the video moments, or `all` for as many as fit | `some` |
+| `photo time` | seconds to show each photo, 1 to 60 | 3 |
 
 ## Common jobs
 
@@ -182,7 +186,7 @@ Only in `clip.txt`:
 
     .venv/bin/python clip.py watch ~/Movies/ClipDrop
 
-Leave it running and copy videos in. It waits until a video has stopped changing for 30 seconds, so it won't start on a half-copied one. Press Ctrl+C to stop it. It only works while it is running.
+Leave it running and copy videos in, and photos if you like. It waits until a video has stopped changing for 30 seconds, so it won't start on a half-copied one. Press Ctrl+C to stop it. It only works while it is running.
 
 It looks in folders inside the watch folder too, such as the one a Synology File Request makes for each person who sends you videos. It passes over:
 
@@ -220,6 +224,38 @@ Add `--once` to deal with what is there now and then stop.
 ![The choices on the picking page](media/choices.png)
 
 Everything below can be chosen here, or written in a plan. For a watch folder, put it in `clip.txt`.
+
+### Stars
+
+Stars are your shortlist. The page starts with some on the pictures that look best, and you can change them:
+
+- **Star or unstar one:** click the star in its corner. Or move to a picture with Tab and press S.
+- **See only your shortlist:** tick **Show only starred**.
+- **Use them all:** press **Add all starred to the clip**. Clicking a picture still adds just that one.
+- **Start again:** press **Unstar all**. If you didn't mean to, press **Put the stars back**.
+
+Your stars are still there if you close the page and open it again in the same browser. A new scan starts afresh.
+
+## Photos
+
+Photos can go in a clip along with the videos. Each is shown for 3 seconds, with a slow zoom in. Upright photos are shown whole, over a blurred copy of themselves, so nothing is cut off.
+
+![An upright photo in a clip](media/photo.jpg)
+
+**On the page,** photos are at the bottom: press **Go to photos**. Click the ones you want, then set how long each is shown, and a caption if you like. Under **Photos** on the right, choose the slow zoom or keep them still.
+
+**In a watch folder,** `clip.txt` says what to do with them:
+
+| Setting | What it does |
+|---|---|
+| `photos: some` | puts a few between the video moments, about a quarter of the clip. If there aren't many good moments, it can use more. Photos wait until there are videos to go with |
+| `photos: all` | uses as many as fit in `length`, then fills the rest with video. This also makes a clip from photos alone |
+| `photos: none` | leaves them out |
+
+- Photos need `clips: one`. With `clips: each` they are left out.
+- With a `focus`, `some` only uses photos that match it. `all` uses any.
+- JPG, PNG, WebP and iPhone HEIC photos work. Very small ones are left out.
+- `slow`, `fast` and `replay` don't apply to photos.
 
 ## Effects
 
@@ -313,7 +349,7 @@ Keep captions short, as long ones are shrunk to fit. Emoji don't show up properl
 
 ## Date and place
 
-The intro can show when and where the videos were filmed, under the title:
+The intro can show when and where the videos and photos were taken, under the title:
 
 ![An example of the date and place on the intro](media/intro.jpg)
 
@@ -321,7 +357,7 @@ The intro can show when and where the videos were filmed, under the title:
     date: auto
     place: auto
 
-With `auto`, the details come from the videos used in the clip. If they cover several days or towns, it shows them all, such as `30–31 December 2026`. If a video doesn't have the details, type them instead, such as `place: Woodhill Forest`.
+With `auto`, the details come from the videos and photos used in the clip. If they cover several days or towns, it shows them all, such as `30–31 December 2026`. If they don't have the details, type them instead, such as `place: Woodhill Forest`.
 
 | Filmed with | Date | Place |
 |---|---|---|
@@ -343,6 +379,7 @@ With `auto`, the details come from the videos used in the clip. If they cover se
 - **Video name** is the path inside `folder`.
 - **Start** can be `95`, `1:35` or `1:02:03`.
 - **Seconds** is how long the moment lasts in the finished clip.
+- **For a photo,** put `0:00` as the start, as in `summit.jpg | 0:00 | 3`. Its effect can be `zoom` or `none`.
 - **Effect** is optional: `slow`, `fast`, `zoom`, `replay` or `none`. You can also give a speed from 0.25 to 8, such as `1.5`, and join them: `1.5 zoom`. A 4 second moment at `fast` uses 8 seconds of the video.
 - **Caption** is optional: words shown at the top left while that moment plays. Leave the effect empty if you only want a caption: `video.mp4 | 1:35 | 4 | | Nice line`.
 
@@ -365,7 +402,9 @@ Lines that start with `#` are ignored. If `folder` or `music` isn't a full path,
 | `Nothing that looks like … was found` | Try simpler words, or leave `focus` empty. |
 | `Pillow is missing` | Run the set-up lines in the README, and start the script with the Python in `.venv`. |
 | `runs past the end` | The moment is longer than what is left of the video. Start earlier or make it shorter. |
-| `Video not found` | Check `folder`. If it is on a network drive, check the drive is connected. |
+| `Video not found`, `Photo not found` | Check `folder`. If it is on a network drive, check the drive is connected. |
 | Scanning is slow | Copy the videos to your computer first, use `--only`, or raise `--every`. Videos with few keyframes take longer. |
+| `… is a HEIC photo, which needs one more part` | Run `.venv/bin/pip install -r requirements.txt` again, or press **Set up** in the app. |
+| Photos aren't used in a watch folder | Check `log.txt` in `clips`. They need `clips: one`, and with `photos: some` they wait for videos. |
 | No date or place is shown | The videos may not have them. Type your own. |
 | Building is slow | A full-quality clip can take several minutes. Check it with `--draft` first. |

@@ -22,10 +22,10 @@ You need Python 3.10 or newer, and FFmpeg (see the [README](../README.md)). Some
 
 ![The first tab](media/app-pick.png)
 
-1. Choose the folder your videos are in.
+1. Choose the folder your videos and photos are in. Untick **Show photos as well** to leave photos out.
 2. If you like, say which videos to use, and what to star, such as `rc cars`.
 3. Press **Look through the videos**. A page opens in your browser.
-4. Click the moments you want, set the words, music and effects, and press **Save plan**.
+4. Click the moments and photos you want. Click a star to add something to your shortlist, or take it off. Then set the words, music and effects, and press **Save plan**.
 
 **On the second tab, 2. Build a clip:**
 
@@ -41,14 +41,14 @@ You need Python 3.10 or newer, and FFmpeg (see the [README](../README.md)). Some
 ![The watch folder tab](media/app-watch.png)
 
 1. Choose a folder, or type the name of a new one.
-2. Set what you want: what clips are about, length, words, date and place, music, look and effects.
+2. Set what you want: what clips are about, length, words, date and place, music, look, effects and photos.
 3. Press one of these:
 
 | Button | What it does |
 |---|---|
-| **Start watching** | makes a clip whenever you copy videos in, until you press **Stop** |
+| **Start watching** | makes a clip whenever you copy videos and photos in, until you press **Stop** |
 | **Make a clip now** | uses the new videos already there, then stops |
-| **Do every video again** | the same, including videos already used. Good for trying other settings |
+| **Do them all again** | the same, including videos and photos already used. Good for trying other settings |
 | **Save settings** | only saves. The other three save as well |
 | **Open clips** | shows the finished clips |
 

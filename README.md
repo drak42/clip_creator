@@ -2,8 +2,8 @@
 
 [![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-support-FFDD00?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/drak42)
 
-Turns a folder of long videos into a short clip for YouTube or WhatsApp, with titles, music and effects. It can also show when and where the videos were filmed.
-Your original videos are only read, never changed.
+Turns a folder of long videos, and photos, into a short clip for YouTube or WhatsApp, with titles, music and effects. It can also show when and where they were taken.
+Your originals are only read, never changed.
 
 ![A short clip made with it](docs/media/demo.gif)
 
@@ -66,7 +66,7 @@ The first line makes a quick, small version to check the cuts. The second makes 
 
 ## Or let it make clips by itself
 
-Choose any folder to be your watch folder, and type it after `watch`. Videos you put in it, or in folders inside it, are turned into clips:
+Choose any folder to be your watch folder, and type it after `watch`. Videos you put in it, or in folders inside it, are turned into clips, with a few photos mixed in if there are any:
 
     .venv/bin/pip install -r requirements-focus.txt
     .venv/bin/python clip.py watch ~/Movies/ClipDrop --focus "rc cars"
@@ -93,8 +93,9 @@ The plan is plain text, so you can change it by hand:
 
     GOPR3885.MP4 | 4:38 | 8 | | Rollover!
     GP063885.MP4 | 5:39 | 5 | slow
+    summit.jpg | 0:00 | 3
 
-Each moment is: video, start time, seconds in the finished clip, then an effect (`slow`, `fast`, `zoom`, `replay`, or a speed such as `1.5`) and a caption if you want them. For a caption without an effect, leave the effect empty, as in the first line.
+Each moment is: video, start time, seconds in the finished clip, then an effect (`slow`, `fast`, `zoom`, `replay`, or a speed such as `1.5`) and a caption if you want them. For a caption without an effect, leave the effect empty, as in the first line. A photo's start time is always `0:00`, and its effect can be `zoom` or `none`.
 
 | Setting | What it does |
 |---|---|
@@ -105,6 +106,7 @@ Each moment is: video, start time, seconds in the finished clip, then an effect 
 | `date`, `place` | `auto` shows when and where the videos were filmed at the start, if they say. Or type your own |
 | `transition` | how one moment changes to the next: `cut`, `fade`, `black`, `white`, `wipe`, `slide`, `circle` or `mix` |
 | `effect` | for every moment without its own: `none`, `zoom`, `slow`, `fast` or `slow zoom` |
+| `photo zoom` | `on` moves in slowly on photos, `off` keeps them still |
 | `for` | `youtube` (1080p), `whatsapp` (720p, aims for under 16 MB), or both |
 
 To see your own songs in the list on the page, put them in a folder called `music` next to `clip.py`, or add `--music /path/to/folder` when you scan.

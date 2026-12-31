@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""clip_creator: turn a folder of long videos into a short clip.
+"""clip_creator: turn a folder of long videos, and photos, into a short clip.
 
-  clip.py scan FOLDER      look through the videos and build a page to pick moments from
+  clip.py scan FOLDER      look through the videos and photos and build a page to pick moments from
   clip.py make plan.txt    build the clip from the plan that page gives you
-  clip.py watch FOLDER     make clips by itself from any videos put in the folder
+  clip.py watch FOLDER     make clips by itself from any videos and photos put in the folder
 
-Your original videos are only ever read, never changed.
+Your originals are only ever read, never changed.
 """
 import argparse, array, json, math, os, random, re, shutil, subprocess, sys, tempfile, time, wave
 from concurrent.futures import ThreadPoolExecutor
@@ -14,6 +14,7 @@ from pathlib import Path
 
 import filmed
 import focus
+import photos
 
 VIDEO = {'.mp4', '.mov', '.m4v', '.mkv', '.avi', '.mts', '.webm'}
 BUNDLED = ['/Applications/Shotcut.app/Contents/MacOS', r'C:\Program Files\Shotcut', '/opt/homebrew/bin', '/usr/local/bin']
@@ -35,7 +36,7 @@ LOOKS = {       # name: FFmpeg filters
 CHANGES = {'cut': '', 'fade': 'fade', 'black': 'fadeblack', 'white': 'fadewhite', 'wipe': 'wipeleft', 'slide': 'slideleft', 'circle': 'circleopen'}
 MIX = ['fade', 'slide', 'circle', 'wipe']                 # what "mix" goes through in turn
 EFFECTS = {'none', 'zoom', 'slow', 'fast', 'slow zoom'}   # for every moment that has none of its own
-DEFAULTS = {'folder': '.', 'title': '', 'subtitle': '', 'date': 'none', 'place': 'none', 'end': '', 'music': 'auto', 'music start': '0', 'sound': '0', 'look': 'vivid', 'transition': 'cut', 'effect': 'none', 'for': 'youtube'}
+DEFAULTS = {'folder': '.', 'title': '', 'subtitle': '', 'date': 'none', 'place': 'none', 'end': '', 'music': 'auto', 'music start': '0', 'sound': '0', 'look': 'vivid', 'transition': 'cut', 'effect': 'none', 'photo zoom': 'on', 'for': 'youtube'}
 
 
 class Problem(Exception):
@@ -69,6 +70,12 @@ def run(cmd):
 
 
 def probe(path):
+    if photos.is_photo(path):
+        try:
+            photos.load(path, (160, 160))                   # finds out if any of it is missing
+        except photos.Unreadable as e:
+            raise Problem(str(e))
+        return {'photo': True, 'seconds': 0, 'fps': 0, 'hdr': False, 'audio': False}
     d = json.loads(run([tool('ffprobe'), '-v', 'error', '-show_entries', 'format=duration:stream=codec_type,avg_frame_rate,color_transfer',
                         '-of', 'json', path]))
     v = [s for s in d.get('streams', []) if s['codec_type'] == 'video']
@@ -90,8 +97,10 @@ def sdr():
 
 
 def when_where(path):
-    """The date and place a video was filmed: {'date': ..., 'place': ...}, each None if the video doesn't say."""
+    """The date and place a video was filmed: {'date': ..., 'place': ...}, each None if the video or photo doesn't say."""
     try:
+        if photos.is_photo(path):
+            return filmed.photo(*photos.details(path))
         d = json.loads(run([tool('ffprobe'), '-v', 'error', '-show_entries', 'format_tags:stream=index,codec_tag_string:stream_tags=handler_name',
                             '-of', 'json', path]))
         tags, streams, track = d.get('format', {}).get('tags', {}), d.get('streams', []), b''
@@ -100,7 +109,7 @@ def when_where(path):
             track = subprocess.run([tool('ffmpeg'), '-v', 'error', '-t', '60', '-i', str(path), '-map', f'0:{gps[0]}', '-c', 'copy', '-f', 'data', '-'],
                                    stdin=subprocess.DEVNULL, capture_output=True).stdout
         return filmed.details(tags, bool(gps) or any('GoPro' in s.get('tags', {}).get('handler_name', '') for s in streams), track)
-    except (Problem, OSError, ValueError):
+    except (Problem, photos.Unreadable, OSError, ValueError):
         return {'date': None, 'place': None}
 
 
@@ -147,8 +156,8 @@ def grab(job):
     return False
 
 
-def score(paths):
-    """Rate each frame 0-1: well lit, sharp, and different from the frames either side."""
+def score(paths, still=False):
+    """Rate each frame 0-1: well lit, sharp, and different from the frames either side. Photos have no frames either side."""
     Image, _, _, ImageFilter, ImageStat, ImageChops = pillow()
     small = [Image.open(p).convert('L').resize((160, 90)) for p in paths]
     out = []
@@ -156,7 +165,7 @@ def score(paths):
         light = ImageStat.Stat(im).mean[0]
         sharp = ImageStat.Stat(im.filter(ImageFilter.FIND_EDGES).crop((2, 2, 158, 88))).mean[0]
         near = [ImageStat.Stat(ImageChops.difference(im, small[j])).mean[0] for j in (i - 1, i + 1) if 0 <= j < len(small)]
-        change = min(1, (sum(near) / len(near) if near else 0) / 25)
+        change = .6 if still else min(1, (sum(near) / len(near) if near else 0) / 25)
         lit = 1 if 50 < light < 200 else 0.3 if 25 < light < 230 else 0
         out.append(round(lit * min(1, sharp / 40) * change, 3))
     return out
@@ -194,19 +203,52 @@ def look(files, frames, every, workers, focus_on=''):
     for f, info, shots in rows:
         shots = [s for s in shots if ok[s[2]]]
         result.append((f, info['seconds'], [{'t': s[1], 'path': s[2], 'score': m} for s, m in zip(shots, score([s[2] for s in shots]))]))
-    if focus_on:
-        every_shot = [s for _, _, shots in result for s in shots]
-        try:
-            found = focus.scores([s['path'] for s in every_shot], focus_on)
-        except focus.Unavailable as e:
-            raise Problem(str(e))
-        for s, m in zip(every_shot, found):
-            s['match'] = m
-            s['score'] = round(m * (0.4 + 0.6 * s['score']), 3)     # what is in the picture matters most
+    match([s for _, _, shots in result for s in shots], focus_on)
     return result
 
 
-def videos(folder, leave_out=lambda d: False):
+def match(shots, focus_on):
+    """With a focus, score pictures by how well they show it."""
+    if not focus_on or not shots:
+        return
+    try:
+        found = focus.scores([s['path'] for s in shots], focus_on)
+    except focus.Unavailable as e:
+        raise Problem(str(e))
+    for s, m in zip(shots, found):
+        s['match'] = m
+        s['score'] = round(m * (0.4 + 0.6 * s['score']), 3)         # what is in the picture matters most
+
+
+def look_at_photos(files, frames, workers, focus_on=''):
+    """The same as look(), for photos. Each is one moment, which can be any length."""
+    frames.mkdir(parents=True, exist_ok=True)
+
+    def small(job):
+        n, f = job
+        out = frames / f'photo_{n:05d}.jpg'
+        try:
+            im = photos.load(f, (640, 640))
+        except photos.Unreadable as e:
+            return None, str(e)
+        if max(im.size) < 480:
+            return None, f'{f.name} is too small to fill the screen.'
+        im.thumbnail((640, 640))
+        im.save(out, quality=85)
+        return out, ''
+    with ThreadPoolExecutor(min(4, workers)) as ex:
+        made = list(ex.map(small, enumerate(files)))
+    for _, why in made:
+        if why:
+            print('Skipping:', why)
+    ok = [(f, out) for f, (out, _) in zip(files, made) if out]
+    shots = [{'t': 0, 'path': out, 'score': m} for (_, out), m in zip(ok, score([out for _, out in ok], still=True))]
+    print(f'{len(ok)} photos', flush=True)
+    match(shots, focus_on)
+    return [(f, 0, [s]) for (f, _), s in zip(ok, shots)]
+
+
+def videos(folder, leave_out=lambda d: False, kinds=VIDEO):
     """Every video in a folder and the folders inside it, except hidden ones and a NAS's own (@eaDir, #recycle)."""
     def failed(e):
         if Path(e.filename) == folder:                  # a folder inside that can't be read is passed over
@@ -214,7 +256,7 @@ def videos(folder, leave_out=lambda d: False):
     found = []
     for at, folders, names in os.walk(folder, onerror=failed):
         folders[:] = [d for d in folders if d[0] not in '.@#' and not leave_out(Path(at, d))]
-        found += [Path(at, n) for n in names if Path(n).suffix.lower() in VIDEO and not n.startswith('.')]
+        found += [Path(at, n) for n in names if Path(n).suffix.lower() in kinds and not n.startswith('.')]
     return sorted(p for p in found if p.is_file())
 
 
@@ -229,36 +271,37 @@ def scan(a):
         mine.insert(0, Path(a.music).expanduser().resolve())
         if not mine[0].is_dir():
             raise Problem(f'Music folder not found: {mine[0]}')
-    files = videos(folder)
+    files = videos(folder, kinds=VIDEO | photos.KINDS if a.photos == 'yes' else VIDEO)
     if a.only:
         files = [p for p in files if any(o.lower() in p.name.lower() for o in a.only)]
     if not files:
-        raise Problem(f'No videos found in {folder}')
+        raise Problem(f'No videos{" or photos" if a.photos == "yes" else ""} found in {folder}')
     out = Path(a.out).expanduser().resolve()
-    rows = look(files, out / 'frames', a.every, a.jobs, a.focus)
+    pics = [f for f in files if photos.is_photo(f)]
+    rows = look([f for f in files if f not in set(pics)], out / 'frames', a.every, a.jobs, a.focus) if len(pics) < len(files) else []
+    rows += look_at_photos(pics, out / 'frames', a.jobs, a.focus) if pics else []
     data = []
     for f, info, shots in rows:
-        data.append({'file': f.relative_to(folder).as_posix(), 'seconds': round(info, 1), 'filmed': filmed.line('auto', 'auto', [when_where(f)]),
+        data.append({'file': f.relative_to(folder).as_posix(), 'photo': photos.is_photo(f), 'seconds': round(info, 1), 'filmed': filmed.line('auto', 'auto', [when_where(f)]),
                      'shots': [{'t': round(s['t'], 1), 'img': 'frames/' + s['path'].name, 'score': s['score']} for s in shots]})
-    best = sorted((s['score'] for d in data for s in d['shots']), reverse=True)
-    cut = best[min(len(best) - 1, a.suggest - 1)] if best and a.suggest else 9
-    for d in data:
-        for s in d['shots']:
-            s['star'] = s['score'] >= cut and s['score'] > 0
+    best = set(in_turn([d['shots'] for d in data])[:a.suggest])
+    for n, d in enumerate(data):
+        for i, s in enumerate(d['shots']):
+            s['star'] = (n, i) in best
     music = [{'name': label, 'path': key, 'url': f'tunes/{key}.wav'} for key, label in TUNES.items()]
     (out / 'tunes').mkdir(exist_ok=True)
     for key in TUNES:
         if not (out / 'tunes' / f'{key}.wav').is_file():
             tune(out / 'tunes' / f'{key}.wav', 12, key)
     looks = []
-    sample = max((s for d in data for s in d['shots']), key=lambda s: s['score'], default=None)
+    sample = max(((not d['photo'], s['score'], s['img']) for d in data for s in d['shots']), default=None)
     if sample:                                          # show each look on one of the person's own pictures
         (out / 'looks').mkdir(exist_ok=True)
         for name, filters in LOOKS.items():
             pic = f'looks/{name.replace(" ", "-")}.jpg'
-            run([tool('ffmpeg'), '-v', 'error', '-y', '-i', out / sample['img'], '-vf', filters, '-frames:v', '1', out / pic])
+            run([tool('ffmpeg'), '-v', 'error', '-y', '-i', out / sample[2], '-vf', filters, '-frames:v', '1', out / pic])
             looks.append({'name': name, 'img': pic})
-    blob = json.dumps({'folder': str(folder), 'focus': a.focus, 'videos': data, 'wording': words, 'looks': looks, 'transitions': [*CHANGES, 'mix'],
+    blob = json.dumps({'folder': str(folder), 'made': int(time.time()), 'focus': a.focus, 'videos': data, 'wording': words, 'looks': looks, 'transitions': [*CHANGES, 'mix'],
                        'tunes': music, 'songs': songs(mine)}).replace('<', '\\u003c')
     page = (Path(__file__).resolve().parent / 'pick.html').read_text(encoding='utf-8')
     (out / 'pick.html').write_text(page.replace('/*DATA*/null', blob), encoding='utf-8')
@@ -305,7 +348,7 @@ def check(s, base):
     s['for'] = s['for'].lower().replace(',', ' ').split()
     if not s['for'] or set(s['for']) - {'youtube', 'whatsapp'}:
         raise Problem('for must be youtube, whatsapp, or both')
-    for k, allowed in (('look', LOOKS), ('transition', [*CHANGES, 'mix']), ('effect', sorted(EFFECTS))):
+    for k, allowed in (('look', LOOKS), ('transition', [*CHANGES, 'mix']), ('effect', sorted(EFFECTS)), ('photo zoom', ('on', 'off'))):
         s[k] = ' '.join(s[k].lower().split()) or DEFAULTS[k]
         if s[k] not in allowed:
             raise Problem(f'{k} must be one of: {", ".join(allowed)}')
@@ -342,10 +385,15 @@ def effects(text):
     return out
 
 
-def finish(clips, everywhere, info):
+def finish(clips, everywhere, info, photo_zoom=True):
     """Apply the effect meant for every moment, check there is enough video, and add the replays."""
     out = []
     for c in clips:
+        if info[c['path']].get('photo'):                    # there is nothing to speed up or play again
+            if c['speed'] != 1 or c['replay']:
+                raise Problem(f'{c["file"]} is a photo, so its effect can only be zoom or none.')
+            out.append(c if c['own'] else {**c, 'zoom': photo_zoom})
+            continue
         have = info[c['path']]['seconds']
         if not c['own']:
             c = {**c, **effects(everywhere)}
@@ -393,7 +441,7 @@ def read_plan(path):
     for c in clips:
         c['path'] = base / c['file']
         if not c['path'].is_file():
-            raise Problem(f'Video not found: {c["path"]}')
+            raise Problem(f'{"Photo" if photos.is_photo(c["path"]) else "Video"} not found: {c["path"]}')
     return s, clips
 
 
@@ -507,7 +555,7 @@ def intro(s, clips):
     found = [when_where(p) for p in dict.fromkeys(c['path'] for c in clips)] if want else []
     for k in want:
         if not any(f[k] for f in found):
-            print(f'No {k} was found in the videos, so none is shown. You can type one instead.', flush=True)
+            print(f'No {k} was found in them, so none is shown. You can type one instead.', flush=True)
     note = filmed.line(s['date'], s['place'], found)
     if note:
         print(f'On the intro: {note}', flush=True)
@@ -517,9 +565,9 @@ def intro(s, clips):
 def make(a):
     s, clips = read_plan(a.plan)
     info = {p: probe(p) for p in {c['path'] for c in clips}}
-    clips = finish(clips, s['effect'], info)
+    clips = finish(clips, s['effect'], info, s['photo zoom'] == 'on')
     total = sum(c['length'] for c in clips)
-    fps = min(60, max(24, round(info[clips[0]['path']]['fps'])))
+    fps = min(60, max(24, round(next((info[c['path']]['fps'] for c in clips if info[c['path']]['fps']), 30))))
     if a.draft:
         fps = min(fps, 25)
     W, H = (960, 540) if a.draft else (1920, 1080)
@@ -534,8 +582,21 @@ def make(a):
         over = 0 if s['transition'] == 'cut' or len(clips) < 2 else min(0.5, min(c['length'] for c in clips) / 3)
         for i, c in enumerate(clips):
             long = c['length'] + (over if i < len(clips) - 1 else 0)
-            args += ['-threads', '2', '-ss', f'{c["start"]:.3f}', '-t', f'{long * c["speed"]:.3f}', '-i', c['path']]
             big = 1 if a.draft else 2                       # zooming a larger picture moves more smoothly
+            if info[c['path']].get('photo'):
+                try:
+                    photos.frame(c['path'], tmp / f'photo{i}.png', (W * big, H * big) if c['zoom'] else (W, H), c['zoom'])
+                except photos.Unreadable as e:
+                    raise Problem(str(e))
+                args += ['-i', tmp / f'photo{i}.png']
+                move = (f'zoompan=z=\'1+{photos.GROW - 1:.2f}*min(1,on/{long * fps:.1f})\':x=\'iw/2-iw/zoom/2\':y=\'ih/2-ih/zoom/2\''
+                        f':d={math.ceil(long * fps) + 1}:s={W}x{H}:fps={fps}' if c['zoom'] else f'tpad=stop_mode=clone:stop_duration={long + 1:.3f}')
+                g.append(f'[{i}:v:0]scale=out_color_matrix=bt709:out_range=tv,format=yuv444p,{move},setsar=1,fps={fps},{LOOKS[s["look"]]},'
+                         f'format=yuv420p,tpad=stop_mode=clone:stop_duration=1,trim=duration={long:.3f},setpts=PTS-STARTPTS,settb=AVTB[v{i}]')
+                if s['sound']:
+                    g.append(f'anullsrc=r=44100:cl=stereo,atrim=duration={c["length"]:.3f}[a{i}]')
+                continue
+            args += ['-threads', '2', '-ss', f'{c["start"]:.3f}', '-t', f'{long * c["speed"]:.3f}', '-i', c['path']]
             zoom = (f',scale={W * big}:{H * big},zoompan=z=\'1+0.15*min(1,on/{long * fps:.1f})\':x=\'iw/2-iw/zoom/2\':y=\'ih/2-ih/zoom/2\''
                     f':d=1:s={W}x{H}:fps={fps}' if c['zoom'] else '')
             g.append(f'[{i}:v:0]setpts=(PTS-STARTPTS)/{c["speed"]},scale={W}:{H}:force_original_aspect_ratio=decrease{sdr() if info[c["path"]]["hdr"] else ""},'
@@ -636,8 +697,8 @@ def make(a):
 
 # ---------------------------------------------------------------- watch
 
-WATCH = {'focus': '', 'length': '60', 'moment': '4', 'clips': 'one'}
-STARTER = """# What to make from videos put in this folder, or in folders inside it. Change it whenever you like; it is read again each time.
+WATCH = {'focus': '', 'length': '60', 'moment': '4', 'clips': 'one', 'photos': 'some', 'photo time': '3'}
+STARTER = """# What to make from videos and photos put in this folder, or in folders inside it. Change it whenever you like; it is read again each time.
 
 # What should the clip be about? Examples: rc cars   or   horses   or   person, dog
 # Leave it empty to pick the liveliest moments.
@@ -650,12 +711,18 @@ moment: 4
 # one = a single clip from all the videos added together. each = a clip for every video.
 clips: one
 
+# Photos: none, some to put a few between the video moments, or all to use as many as fit.
+# They need clips: one. Each is shown for this many seconds, with a slow zoom if that is on.
+photos: some
+photo time: 3
+photo zoom: on
+
 # Words on the clip. Leave empty for none.
 title:
 subtitle:
 end: Thanks for watching
 
-# When and where it was filmed, shown at the start. auto = from the videos (the nearest town, never the exact spot).
+# When and where it was filmed, shown at the start. auto = found in the videos and photos (the nearest town, never the exact spot).
 # You can also type your own, or put none.
 date: none
 place: none
@@ -692,18 +759,22 @@ def read_request(path):
             continue
         if not colon or k not in s:
             raise Problem(f'Line {n} of {path.name} is not understood: {line}')
-        s[k] = v.strip() or (s[k] if k in ('length', 'moment', 'clips', 'sound', 'look', 'transition', 'effect', 'for', 'music start') else '')
+        s[k] = v.strip() or (s[k] if k in ('length', 'moment', 'clips', 'photos', 'photo time', 'photo zoom', 'sound', 'look', 'transition', 'effect', 'for', 'music start') else '')
     raw = dict(s)
     check(s, path.parent)
     try:
-        length, moment = seconds(s['length']), seconds(s['moment'])
+        length, moment, photo = seconds(s['length']), seconds(s['moment']), seconds(s['photo time'])
     except ValueError:
-        raise Problem('length and moment must be in seconds, such as 60 and 4')
+        raise Problem('length, moment and photo time must be in seconds, such as 60, 4 and 3')
     if not 1 <= moment <= length <= 1800:
         raise Problem('moment must be at least 1 second, and length must be longer than moment and no more than 30 minutes')
     if s['clips'].lower() not in ('one', 'each'):
         raise Problem('clips must be one or each')
-    raw.update(length=length, moment=moment, clips=s['clips'].lower(), focus=', '.join(focus.words(s['focus'])))
+    if s['photos'].lower() not in ('none', 'some', 'all'):
+        raise Problem('photos must be none, some or all')
+    if not 1 <= photo <= 60:
+        raise Problem('photo time must be from 1 to 60 seconds')
+    raw.update(length=length, moment=moment, clips=s['clips'].lower(), photos=s['photos'].lower(), **{'photo time': photo}, focus=', '.join(focus.words(s['focus'])))
     if isinstance(s['music'], Path):
         raw['music'] = str(s['music'])
     return raw
@@ -715,30 +786,71 @@ def running_order(path):
     return (0, m[2], m[1] or '00', path.name) if m else (1, path.name.lower(), '', path.name)
 
 
+def in_turn(shots):
+    """Every picture with a score, best first, as (video number, picture number). Many can have the same score,
+    so those are taken from each video in turn, and from all through it."""
+    order = []
+    for n, row in enumerate(shots):
+        same = {}
+        for i in sorted(range(len(row)), key=lambda i: (i * .618034 + n * .41 + .5) % 1):
+            s = row[i]['score']
+            if s > 0:
+                order.append((-s, same.get(s, 0), n * .618034 % 1, n, i))
+                same[s] = same.get(s, 0) + 1
+    return [x[3:] for x in sorted(order)]
+
+
 def choose(rows, length, moment, focus_on=False):
     """Pick the best moments, spread out, in the order they were filmed. Returns [(file, start, length, shot)]."""
     want = max(1, round(length / moment))
     spread = min(30, sum(r[1] for r in rows) / (want * 3))
-    options = sorted(((s['score'], -i, -s['t'], s) for i, r in enumerate(rows) for s in r[2]
-                      if s['score'] > 0 and (not focus_on or s['match'] >= 0.5)), key=lambda x: x[:3], reverse=True)
-    got = []
-    for gap in (max(spread, moment * 1.25), moment * 1.25):         # come closer together only if there aren't enough
-        for _, i, _, shot in options:
-            f, total, _ = rows[-i]
-            long = min(moment, math.floor(total * 10) / 10)
-            start = max(0, min(math.floor((shot['t'] - moment * .4) * 10) / 10, math.floor((total - long) * 10) / 10))
-            if len(got) < want and long >= 0.5 and all(g[0] != -i or abs(g[1] - start) >= gap for g in got):
-                got.append((-i, start, long, shot))
+    options = [(i, rows[i][2][k]) for i, k in in_turn([r[2] for r in rows])]
+    options = [(i, s) for i, s in options if not focus_on or s['match'] >= 0.5]
+
+    def pick(options):
+        got = []
+        for gap in (max(spread, moment * 1.25), moment * 1.25):     # come closer together only if there aren't enough
+            for i, shot in options:
+                total = rows[i][1]
+                long = min(moment, math.floor(total * 10) / 10)
+                start = max(0, min(math.floor((shot['t'] - moment * .4) * 10) / 10, math.floor((total - long) * 10) / 10))
+                if len(got) < want and long >= 0.5 and all(g[0] != i or abs(g[1] - start) >= gap for g in got):
+                    got.append((i, start, long, shot))
+        return got
+    got = pick(options)
+    if len(got) < want:                                             # going through in time order can fit more in
+        got = max(got, pick(sorted(options, key=lambda o: (-o[1]['score'], o[0], o[1]['t']))), key=len)
     return [(rows[i][0], start, long, shot) for i, start, long, shot in sorted(got, key=lambda g: g[:2])]
 
 
+def mix_in(rows, stills, ask):
+    """Pick video moments and photos, and spread the photos between the moments. Returns the same as choose()."""
+    length, moment, each, focus_on = ask['length'], ask['moment'], min(ask['photo time'], ask['length']), bool(ask['focus'])
+    fit = max(1, int(length / each))
+    good = [r for r in stills if ask['photos'] == 'all' or (r[2][0]['score'] > 0 and (not focus_on or r[2][0]['match'] >= 0.5))]
+    good = sorted(good, key=lambda r: -r[2][0]['score'])[:fit]
+    n = len(good) if ask['photos'] == 'all' else min(len(good), round(length / 4 / each))      # some: about a quarter of the clip
+    left = length - n * each
+    picks = choose(rows, left, moment, focus_on) if rows and left >= moment / 2 else []
+    if ask['photos'] == 'some':                                 # few good video moments: let photos fill in, up to half
+        spare = int((left - sum(p[2] for p in picks)) / each)
+        n = min(len(good), max(n, min(n + spare, len(picks)))) if picks else len(good)
+    best = {id(r) for r in good[:n]}
+    shown = [(f, 0, each, shots[0]) for f, _, shots in (r for r in stills if id(r) in best)]
+    order = [((i + .5) / len(group), k, p) for k, group in enumerate((picks, shown)) for i, p in enumerate(group)]
+    return [p for *_, p in sorted(order, key=lambda x: x[:2])]
+
+
 def auto_clip(files, home, ask, say):
-    """Make a clip from these videos, following the request."""
-    files = sorted(files, key=lambda f: (f.parent, running_order(f)))
-    total = sum(probe(f)['seconds'] for f in files)
+    """Make a clip from these videos and photos, following the request."""
+    files = sorted(files, key=lambda f: (photos.is_photo(f), f.parent, running_order(f)))
+    pics = [f for f in files if photos.is_photo(f)]
+    films = files[:len(files) - len(pics)]
+    total = sum(probe(f)['seconds'] for f in films)
     with tempfile.TemporaryDirectory(prefix='clip_creator_') as tmp:
-        rows = look(files, Path(tmp), max(1.0, min(10.0, total / 900)), 4, ask['focus'])
-    picks = choose(rows, ask['length'], ask['moment'], bool(ask['focus']))
+        rows = look(films, Path(tmp), max(1.0, min(10.0, total / 900)), 4, ask['focus']) if films else []
+        stills = look_at_photos(pics, Path(tmp), 4, ask['focus']) if pics else []
+    picks = mix_in(rows, stills, ask)
     if not picks:
         raise Problem(f'Nothing that looks like "{ask["focus"]}" was found.' if ask['focus'] else 'No clear moments were found.')
     if ask['focus'] and max(p[3]['match'] for p in picks) < 0.65:
@@ -779,7 +891,7 @@ def watch(a):
         seen = {} if a.redo else json.loads(memory.read_text(encoding='utf-8'))
     except (OSError, ValueError):
         seen = {}
-    steady, told = {}, None
+    steady, told, aside = {}, None, ''
     inside = lambda p: p.relative_to(home).as_posix()
     # Leave out the finished clips, and folders inside that are watch folders themselves.
     leave_out = lambda d: d == home / 'clips' or (d / 'clip.txt').is_file()
@@ -788,7 +900,7 @@ def watch(a):
         try:
             asked = request.read_text(encoding='utf-8-sig') if request.is_file() else ''
             new = {}
-            for p in videos(home, leave_out):
+            for p in videos(home, leave_out, VIDEO | photos.KINDS):
                 mark = [p.stat().st_size, int(p.stat().st_mtime)]
                 old = seen.get(inside(p))
                 # Skip finished videos. Try failed ones again once the video or the request changes.
@@ -808,6 +920,18 @@ def watch(a):
                         say(f'Waiting: {told}')
                     ready = False
             if ready:
+                pics, why = [p for p in new if photos.is_photo(p)], ''
+                if ask['clips'] == 'each':
+                    why = 'Photos are left out, because they need "clips: one".'
+                elif len(pics) == len(new) and ask['photos'] == 'some':
+                    why = 'Photos are waiting for some videos to go with. To make a clip of photos alone, put "photos: all".'
+                if pics and (why or ask['photos'] == 'none'):
+                    if why and why != aside and ask['photos'] != 'none':
+                        say(why)
+                    new = {p: m for p, m in new.items() if p not in set(pics)}
+                    ready = bool(new)
+                aside = why if pics else ''
+            if ready:
                 told, good = None, []
 
                 def note(files, ok):
@@ -823,8 +947,10 @@ def watch(a):
                         probe(p)
                         good.append(p)
                     except Problem:
-                        say(f'{inside(p)} can\'t be read as a video, so it was left out.')
+                        say(f'{inside(p)} can\'t be read as a {"photo" if photos.is_photo(p) else "video"}, so it was left out.')
                         note([p], False)
+                if ask['photos'] == 'some' and all(photos.is_photo(p) for p in good):
+                    good = []                           # keep them for when there are videos
                 for group in ([good] if ask['clips'] == 'one' else [[p] for p in sorted(good, key=lambda f: (f.parent, running_order(f)))]):
                     if not group:
                         continue
@@ -854,13 +980,14 @@ def main(argv=None):
             stream.reconfigure(errors='replace')
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest='cmd', required=True)
-    q = sub.add_parser('scan', help='look through videos and build a page to pick from')
-    q.add_argument('folder', help='the folder your videos are in')
+    q = sub.add_parser('scan', help='look through videos and photos and build a page to pick from')
+    q.add_argument('folder', help='the folder your videos and photos are in')
     q.add_argument('--out', default='work', metavar='FOLDER', help='where to put the page and pictures (default: work)')
     q.add_argument('--focus', default='', metavar='WORDS', help='star moments that show this, such as "rc cars" or "horses, person"')
     q.add_argument('--music', metavar='FOLDER', help='a folder of your own music to choose from')
     q.add_argument('--every', type=float, metavar='SECONDS', default=6, help='seconds between pictures (default: 6)')
     q.add_argument('--only', nargs='+', metavar='NAME', help='only videos with this in their name')
+    q.add_argument('--photos', choices=('yes', 'no'), default='yes', help='show photos as well as videos (default: yes)')
     q.add_argument('--suggest', type=int, metavar='NUMBER', default=20, help='how many moments to star (default: 20)')
     q.add_argument('--jobs', type=int, metavar='NUMBER', default=4, help='how many pictures to take at once (default: 4)')
     q.set_defaults(go=scan)
@@ -869,8 +996,8 @@ def main(argv=None):
     q.add_argument('--out', metavar='FOLDER', help='folder for the finished clip (default: next to the plan)')
     q.add_argument('--draft', action='store_true', help='quick small version to check the cuts')
     q.set_defaults(go=make)
-    q = sub.add_parser('watch', help='make clips by itself from videos put in a folder')
-    q.add_argument('folder', help='the folder to put videos in; it is made if it is not there')
+    q = sub.add_parser('watch', help='make clips by itself from videos and photos put in a folder')
+    q.add_argument('folder', help='the folder to put videos and photos in; it is made if it is not there')
     q.add_argument('--focus', default='', metavar='WORDS', help='what clips should show; used when clip.txt is first made')
     q.add_argument('--once', action='store_true', help='deal with what is there now, then stop')
     q.add_argument('--redo', action='store_true', help='make clips again from videos already dealt with')
