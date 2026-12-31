@@ -1,5 +1,5 @@
 """Run with: python3 tests/test_clip.py   (makes tiny test videos; needs FFmpeg and Pillow)"""
-import contextlib, io, json, re, shutil, sys, tempfile, threading, time, unittest
+import contextlib, io, json, os, re, shutil, sys, tempfile, threading, time, unittest
 from pathlib import Path
 from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -215,6 +215,31 @@ class Clip(unittest.TestCase):
         go('--redo')
         self.assertEqual(len(made()), 3)
         self.assertEqual((d / 'tall.mp4').read_bytes(), self.before['tall.mp4'])
+
+    def test_watch_subfolders(self):
+        d = self.folder('w5', 'clips: each\n')
+        names = ['Ann (Me)/one.mp4', 'Bob (Me)/deep/one.mp4', '#1.mp4']
+        skipped = ['clips/old.mp4', '@eaDir/a.mp4', '#recycle/b.mp4', '.hid/c.mp4', 'other/d.mp4', 'other/in/e.mp4']
+        for n in names + skipped:
+            (d / n).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(self.d / 'tall.mp4', d / n)
+        (d / 'other' / 'clip.txt').write_text('length: 4', encoding='utf-8')       # a watch folder of its own
+        go = lambda: clip.main(['watch', str(d), '--once'])
+        seen = lambda: set(json.loads((d / '.clip_creator.json').read_text(encoding='utf-8')))
+        with mock.patch.object(clip, 'make', return_value=[]) as made:
+            go()
+            go()
+            self.assertEqual(made.call_count, 3)                    # each once, though two have the same name
+            self.assertEqual(seen(), set(names))
+            plans = [clip.read_plan(p) for p in (d / 'clips').glob('*.txt') if p.name != 'log.txt']
+            self.assertEqual({c['path'].resolve() for _, cs in plans for c in cs}, {(d / n).resolve() for n in names})
+            if os.name != 'nt':
+                (d / 'Ann (Me)' / 'x\ntitle: no.mp4').write_bytes(self.before['tall.mp4'])       # names come from other people
+                (d / 'Ann (Me)' / 'a|b.mp4').write_bytes(self.before['tall.mp4'])
+                go()
+                self.assertEqual(made.call_count, 3)
+                self.assertIn('odd characters', (d / 'clips' / 'log.txt').read_text(encoding='utf-8'))
+        self.assertEqual({p.relative_to(d).as_posix() for p in clip.videos(d)} & set(skipped), {'clips/old.mp4', 'other/d.mp4', 'other/in/e.mp4'})
 
     def test_watch_focus(self):
         d = self.folder('w2', 'focus: horses , ,person', 'tall.mp4', 'with sound.mp4')

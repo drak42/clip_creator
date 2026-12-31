@@ -182,6 +182,14 @@ Only in `clip.txt`:
 
 Leave it running and copy videos in. It waits until a video has stopped changing for 30 seconds, so it won't start on a half-copied one. Press Ctrl+C to stop it. It only works while it is running.
 
+It looks in folders inside the watch folder too, such as the one a Synology File Request makes for each person who sends you videos. It passes over:
+
+- the `clips` folder
+- hidden folders, and a NAS's own, such as `@eaDir` and `#recycle`
+- any folder with its own `clip.txt`, as that is a separate watch folder
+
+If videos come from different people, set `clips: each` to get a clip for each video. With `clips: one`, videos that arrive together share a clip.
+
 What it makes is set by `clip.txt` in the folder, which is made for you with notes on each setting. [All the settings](#all-the-settings) lists them. You can change it at any time.
 
 A clip is shorter than `length` if there aren't enough good moments.

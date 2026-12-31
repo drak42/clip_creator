@@ -7,7 +7,7 @@
 
 Your original videos are only ever read, never changed.
 """
-import argparse, array, json, math, random, re, shutil, subprocess, sys, tempfile, time, wave
+import argparse, array, json, math, os, random, re, shutil, subprocess, sys, tempfile, time, wave
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -180,6 +180,18 @@ def look(files, frames, every, workers, focus_on=''):
     return result
 
 
+def videos(folder, leave_out=lambda d: False):
+    """Every video in a folder and the folders inside it, except hidden ones and a NAS's own (@eaDir, #recycle)."""
+    def failed(e):
+        if Path(e.filename) == folder:                  # a folder inside that can't be read is passed over
+            raise e
+    found = []
+    for at, folders, names in os.walk(folder, onerror=failed):
+        folders[:] = [d for d in folders if d[0] not in '.@#' and not leave_out(Path(at, d))]
+        found += [Path(at, n) for n in names if Path(n).suffix.lower() in VIDEO and not n.startswith('.')]
+    return sorted(p for p in found if p.is_file())
+
+
 def scan(a):
     folder = Path(a.folder).expanduser().resolve()
     if not folder.is_dir():
@@ -191,7 +203,7 @@ def scan(a):
         mine.insert(0, Path(a.music).expanduser().resolve())
         if not mine[0].is_dir():
             raise Problem(f'Music folder not found: {mine[0]}')
-    files = sorted(p for p in folder.rglob('*') if p.suffix.lower() in VIDEO and not p.name.startswith('.'))
+    files = videos(folder)
     if a.only:
         files = [p for p in files if any(o.lower() in p.name.lower() for o in a.only)]
     if not files:
@@ -576,7 +588,7 @@ def make(a):
 # ---------------------------------------------------------------- watch
 
 WATCH = {'focus': '', 'length': '60', 'moment': '4', 'clips': 'one'}
-STARTER = """# What to make from videos put in this folder. Change it whenever you like; it is read again each time.
+STARTER = """# What to make from videos put in this folder, or in folders inside it. Change it whenever you like; it is read again each time.
 
 # What should the clip be about? Examples: rc cars   or   horses   or   person, dog
 # Leave it empty to pick the liveliest moments.
@@ -668,7 +680,7 @@ def choose(rows, length, moment, focus_on=False):
 
 def auto_clip(files, home, ask, say):
     """Make a clip from these videos, following the request."""
-    files = sorted(files, key=running_order)
+    files = sorted(files, key=lambda f: (f.parent, running_order(f)))
     total = sum(probe(f)['seconds'] for f in files)
     with tempfile.TemporaryDirectory(prefix='clip_creator_') as tmp:
         rows = look(files, Path(tmp), max(1.0, min(10.0, total / 900)), 4, ask['focus'])
@@ -682,8 +694,12 @@ def auto_clip(files, home, ask, say):
     name = re.sub(r'[^\w-]+', '-', ask['title'] or files[0].stem).strip('-').lower()[:60] or 'clip'
     plan = free_name(done / f'{time.strftime("%Y-%m-%d")}-{name}.txt')
     lines = [f'{k}: {ask[k]}' for k in DEFAULTS if k != 'folder']
+
+    def written(f):                                     # so a name such as "#1.mp4" isn't taken for a note or a setting
+        name = f.relative_to(home).as_posix()
+        return './' + name if name[0] in '# ' or ':' in name else name
     plan.write_text('\n'.join(['# Made by the watch folder. Change it and run: clip.py make ' + plan.name, 'folder: ..', *lines, '',
-                               *(f'{f.name} | {clock(start)} | {long:g}' for f, start, long, _ in picks)]) + '\n', encoding='utf-8')
+                               *(f'{written(f)} | {clock(start)} | {long:g}' for f, start, long, _ in picks)]) + '\n', encoding='utf-8')
     return make(argparse.Namespace(plan=str(plan), out=None, draft=False))
 
 
@@ -710,18 +726,20 @@ def watch(a):
     except (OSError, ValueError):
         seen = {}
     steady, told = {}, None
+    inside = lambda p: p.relative_to(home).as_posix()
+    # Leave out the finished clips, and folders inside that are watch folders themselves.
+    leave_out = lambda d: d == home / 'clips' or (d / 'clip.txt').is_file()
     print(f'Watching {home}' + ('' if a.once else '\nPress Ctrl+C to stop.'), flush=True)
     while True:
         try:
             asked = request.read_text(encoding='utf-8-sig') if request.is_file() else ''
             new = {}
-            for p in home.iterdir():
-                if p.suffix.lower() in VIDEO and not p.name.startswith('.') and p.is_file():
-                    mark = [p.stat().st_size, int(p.stat().st_mtime)]
-                    old = seen.get(p.name)
-                    # Skip finished videos. Try failed ones again once the video or the request changes.
-                    if not old or old['mark'] != mark or (not old['ok'] and old['asked'] != asked):
-                        new[p] = mark
+            for p in videos(home, leave_out):
+                mark = [p.stat().st_size, int(p.stat().st_mtime)]
+                old = seen.get(inside(p))
+                # Skip finished videos. Try failed ones again once the video or the request changes.
+                if not old or old['mark'] != mark or (not old['ok'] and old['asked'] != asked):
+                    new[p] = mark
             now = time.monotonic()
             steady = {p: (m, steady[p][1] if p in steady and steady[p][0] == m else now) for p, m in new.items()}
             ready = bool(new) and (a.once or all(now - since >= a.wait for _, since in steady.values()))     # still copying?
@@ -740,19 +758,23 @@ def watch(a):
 
                 def note(files, ok):
                     for p in files:
-                        seen[p.name] = {'mark': new[p], 'ok': ok, 'asked': asked}
+                        seen[inside(p)] = {'mark': new[p], 'ok': ok, 'asked': asked}
                     memory.write_text(json.dumps(seen, indent=1), encoding='utf-8')
                 for p in new:
+                    if '|' in inside(p) or not inside(p).isprintable():      # a plan couldn't hold it
+                        say(f'{inside(p)!r} was left out. Take the | or odd characters out of its name.')
+                        note([p], False)
+                        continue
                     try:
                         probe(p)
                         good.append(p)
                     except Problem:
-                        say(f'{p.name} can\'t be read as a video, so it was left out.')
+                        say(f'{inside(p)} can\'t be read as a video, so it was left out.')
                         note([p], False)
-                for group in ([good] if ask['clips'] == 'one' else [[p] for p in sorted(good, key=running_order)]):
+                for group in ([good] if ask['clips'] == 'one' else [[p] for p in sorted(good, key=lambda f: (f.parent, running_order(f)))]):
                     if not group:
                         continue
-                    names = ', '.join(p.name for p in sorted(group, key=running_order))
+                    names = ', '.join(inside(p) for p in sorted(group, key=lambda f: (f.parent, running_order(f))))
                     say(f'Making a clip from {names}')
                     try:
                         for made in auto_clip(group, home, ask, say):

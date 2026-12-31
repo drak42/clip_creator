@@ -66,7 +66,7 @@ The first line makes a quick, small version to check the cuts. The second makes 
 
 ## Or let it make clips by itself
 
-Choose any folder to be your watch folder, and type it after `watch`. Videos you put in it are turned into clips:
+Choose any folder to be your watch folder, and type it after `watch`. Videos you put in it, or in folders inside it, are turned into clips:
 
     .venv/bin/pip install -r requirements-focus.txt
     .venv/bin/python clip.py watch ~/Movies/ClipDrop --focus "rc cars"
