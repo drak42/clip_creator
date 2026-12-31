@@ -2,6 +2,13 @@
 
 Fixes raise the last number, new features the middle one. The first number goes up if older plans or settings stop working.
 
+## 1.3.0 (1 January 2027)
+
+- **Build from the page:** when the page is opened from the app, it has **Quick draft** and **Build the clip** buttons, and shows how far it is. There is no need to save a plan first.
+- **Type a place** for a video, a photo or a whole folder that doesn't say where it was taken. The page remembers it for next time.
+- **Upright clips** for YouTube Shorts and Instagram Reels. Choose which side of a wide video to keep, or show it all over a blurred copy.
+- **Put it on YouTube or Instagram:** opens the website, shows you the finished clip ready to drag in, and copies its title.
+
 ## 1.2.0 (1 January 2027)
 
 - **Place on each moment:** the nearest town can be shown in the top right corner of every video moment and photo that says where it was taken. It is off until you turn it on.

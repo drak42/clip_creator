@@ -509,6 +509,53 @@ class Clip(unittest.TestCase):
         self.assertEqual([shows(t, (700, 35, 915, 67)) for t in (3, 4.5)], [False, True])
         self.assertRaises(clip.Problem, clip.read_plan, self.plan('place on moments: maybe\ntall.mp4 | 0 | 1'))
 
+    def test_typed_places(self):
+        where = [('.', 'Everywhere'), ('Bob (Me)', 'Taupo'), ('./Bob (Me)/deep/a.mp4', 'Woodhill')]
+        self.assertEqual([clip.typed_place(where, f) for f in ('x.mp4', 'Bob (Me)/b.mp4', 'Bob (Me)/deep/a.mp4', 'Bob (Me)2/a.mp4')],
+                         ['Everywhere', 'Taupo', 'Woodhill', 'Everywhere'])
+        self.assertEqual(clip.typed_place(where[1:], 'x.mp4'), '')
+        for bad in ('where: a.mp4', 'where: | Taupo', 'where: a.mp4 |'):
+            self.assertRaisesRegex(clip.Problem, 'where', clip.read_plan, self.plan(bad + '\ntall.mp4 | 0 | 1'))
+        out, drawn, real = io.StringIO(), [], clip.corner
+        plan = self.plan('where: tall.mp4 | Woodhill Forest\nwhere: gone | Taupo\nplace on moments: on\nplace: auto\nmusic: none\ntall.mp4 | 0 | 1', 'typed.txt')
+        with contextlib.redirect_stdout(out), mock.patch.object(clip, 'corner', lambda *a, **k: drawn.append(a[1]) or real(*a, **k)):
+            clip.make(argparse.Namespace(plan=plan, out=str(self.d / 'typed'), draft=True))
+        self.assertEqual(drawn, ['Woodhill Forest'])
+        self.assertIn('On the intro: Woodhill Forest', out.getvalue())
+        self.assertIn('No moment is from "gone"', out.getvalue())
+
+    def test_typed_places_in_a_watch_folder(self):
+        d = self.folder('wtyped', 'length: 2\nmoment: 2\nwhere: . | Woodhill\nwhere: other | Taupo', 'tall.mp4')
+        with mock.patch.object(clip, 'make', return_value=[]):
+            clip.main(['watch', str(d), '--once'])
+        text = next(p for p in (d / 'clips').glob('*.txt') if p.name != 'log.txt').read_text(encoding='utf-8')
+        self.assertIn('where: . | Woodhill\n', text)
+        self.assertNotIn('Taupo', text)
+
+    def test_upright_clips(self):
+        from PIL import Image
+        d = self.d / 'shorts'
+        d.mkdir()
+        bars = Image.new('RGB', (1600, 900), (200, 30, 30))                   # red, then green, then blue across
+        bars.paste((30, 200, 30), (533, 0, 1067, 900))
+        bars.paste((30, 30, 200), (1067, 0, 1600, 900))
+        bars.save(d / 'p.png')
+        clip.run([clip.tool('ffmpeg'), '-v', 'error', '-loop', '1', '-i', d / 'p.png', '-t', '2', '-r', '25', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', d / 'v.mp4'])
+        rows = ''.join(f'{f} | 0 | 1 | {side}\n' for f in ('v.mp4', 'p.png') for side in ('', 'left', 'right zoom', 'whole'))
+        made = clip.make(argparse.Namespace(plan=self.plan('folder: shorts\nshape: upright\nmusic: none\nlook: plain\ntitle: Hi\n' + rows, 'up.txt'), out=str(d), draft=True))[0]
+        self.assertEqual(made.name, 'up-draft-upright.mp4')
+        self.assertAlmostEqual(clip.probe(made)['ratio'], 9 / 16, delta=.01)
+        for k, want in enumerate(('green', 'red', 'blue', 'green') * 2):
+            im = self.picture(made, k + .7)
+            self.assertEqual(im.size, (540, 960))
+            top = im.getpixel((270, 200))
+            colour = lambda px: ('red', 'green', 'blue')[px.index(max(px))]
+            self.assertEqual(colour(im.getpixel((270, 480))), want, k)
+            (self.assertLess if k % 4 == 3 else self.assertGreater)(max(top), 150, k)      # whole: darker above the picture
+        for bad in ('shape: round', 'upright fit: maybe'):
+            self.assertRaises(clip.Problem, clip.read_plan, self.plan(bad + '\ntall.mp4 | 0 | 1'))
+        self.assertRaises(clip.Problem, clip.read_plan, self.plan('tall.mp4 | 0 | 1 | left right'))
+
     def test_watch_focus(self):
         d = self.folder('w2', 'focus: horses , ,person', 'tall.mp4', 'with sound.mp4')
         log = lambda: (d / 'clips' / 'log.txt').read_text(encoding='utf-8')

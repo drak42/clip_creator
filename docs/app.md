@@ -25,14 +25,28 @@ You need Python 3.10 or newer, and FFmpeg (see the [README](../README.md)). Some
 1. Choose the folder your videos and photos are in. Untick **Show photos as well** to leave photos out.
 2. If you like, say which videos to use, and what to star, such as `rc cars`.
 3. Press **Look through the videos**. A page opens in your browser.
-4. Click the moments and photos you want. Click a star to add something to your shortlist, or take it off. Then set the words, music and effects, and press **Save plan**.
+4. Click the moments and photos you want. Click a star to add something to your shortlist, or take it off. Then set the words, music and effects.
+5. Press **Quick draft** on the page to check it, then **Build the clip**. Leave the app open while it works. Each one opens when it is ready, and is saved in Downloads, or where the second tab says.
+6. To share it, press **Put it on YouTube** or **Put it on Instagram**. See [sharing](#share-a-clip).
 
-**On the second tab, 2. Build a clip:**
+**Or build it later.** Press **Save plan** on the page, then use the second tab, **2. Build a clip**:
 
 ![The second tab](media/app-build.png)
 
 1. Your newest plan is at the top of the list. If you saved it somewhere other than Downloads, press **Choose another plan**.
 2. Press **Quick draft** to check it, then **Build the clip**. Each one opens when it is ready.
+
+## Share a clip
+
+**Put it on YouTube** and **Put it on Instagram** are on the page once a clip is built, and on the second tab. They:
+
+1. open the website in your browser
+2. show the finished clip in its folder, ready to drag onto the website
+3. copy the clip's title, so you can paste it
+
+You sign in and press the last button yourself, so nothing is posted without you. The app never sees your password.
+
+An [upright clip](user-guide.md#upright-clips) of up to 3 minutes goes on YouTube as a Short.
 
 ## Have clips made for you
 
@@ -42,7 +56,7 @@ You need Python 3.10 or newer, and FFmpeg (see the [README](../README.md)). Some
 
 1. Choose a folder, or type the name of a new one.
 2. Set what you want: what clips are about, length, words, date and place, music, look, effects and photos.
-3. Leave **Let me check the moments** ticked to see what was chosen before a clip is built. A page opens with the moments and words already filled in. Change what you like, press **Save plan**, then build it on the second tab. Untick it to have the clip built straight away.
+3. Leave **Let me check the moments** ticked to see what was chosen before a clip is built. A page opens with the moments and words already filled in. Change what you like, then build it from the page. Untick it to have the clip built straight away.
 4. Press one of these:
 
 | Button | What it does |

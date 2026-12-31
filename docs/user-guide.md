@@ -10,7 +10,7 @@ This guide explains every command, switch and setting. Start with the [README](.
 - [scan](#scan-find-the-moments), [make](#make-build-a-clip), [watch](#watch-make-clips-automatically)
 - [All the settings](#all-the-settings)
 - [Common jobs](#common-jobs)
-- More about: [the watch folder](#watch-folder), [effects](#effects), [sound and music](#sound-and-music), [photos](#photos), [wording](#wording), [date and place](#date-and-place), [plans](#the-plan-line-by-line)
+- More about: [the watch folder](#watch-folder), [effects](#effects), [sound and music](#sound-and-music), [photos](#photos), [wording](#wording), [date and place](#date-and-place), [upright clips](#upright-clips), [plans](#the-plan-line-by-line)
 - [If something goes wrong](#if-something-goes-wrong)
 
 ## How to use it
@@ -141,7 +141,11 @@ These go in a plan or in a watch folder's `clip.txt`, one to a line, such as `lo
 | `transition` | `cut`, `fade`, `black`, `white`, `wipe`, `slide`, `circle`, `mix` | `cut` |
 | `effect` | `none`, `zoom`, `slow`, `fast`, `slow zoom` | `none` |
 | `photo zoom` | `on` to move in slowly on photos, or `off` | `on` |
+| `shape` | `wide`, or `upright` for Shorts and Reels | `wide` |
+| `upright fit` | in an upright clip, `fill` the screen, or show the `whole` picture over a blurred copy | `fill` |
 | `for` | `youtube`, `whatsapp`, or both | `youtube` |
+
+To type a place for a file or folder, add as many `where:` lines as you need. See [date and place](#date-and-place).
 
 Only in a plan:
 
@@ -285,6 +289,21 @@ Photos can go in a clip along with the videos. Each is shown for 3 seconds, with
 - JPG, PNG, WebP and iPhone HEIC photos work. Very small ones are left out.
 - `slow`, `fast` and `replay` don't apply to photos.
 
+## Upright clips
+
+For YouTube Shorts and Instagram Reels, choose **Upright** under **Shape** on the page, or:
+
+    shape: upright
+
+Wide videos and photos fill the screen, which loses about two thirds of the picture at the sides. If what matters isn't in the middle, choose the part to keep under that moment on the page. In a plan, put `left`, `middle`, `right` or `whole` with the moment's effect:
+
+    GOPR0012.MP4 | 2:15 | 5 | left
+    GOPR0012.MP4 | 3:40 | 5 | slow right
+
+`whole` shows the whole picture over a blurred copy of itself. For every moment, use `upright fit: whole`.
+
+Words are kept away from the top and bottom, where YouTube and Instagram put their own. The clip's name ends in `-upright`. YouTube shows upright videos of up to 3 minutes as Shorts.
+
 ## Upright videos
 
 Videos that aren't widescreen, such as those from a phone held upright, are shown whole over a blurred, darker copy of themselves. This is the same as for photos, and happens by itself.
@@ -395,7 +414,16 @@ To show where each moment was taken while it plays, in the top right corner, add
 
     place on moments: on
 
-It works with or without the intro. Videos and photos that don't say where they were taken show no place; give those a caption instead.
+It works with or without the intro. Videos and photos that don't say where they were taken show no place, unless you type one.
+
+**To type a place,** use the box under each moment on the page. It is for the whole file, so every moment from it gets the same place. To do a folder at once, use **Place for everything in**. The page remembers what you type for the next time you look at that folder.
+
+In a plan or `clip.txt`, put one line for each file or folder:
+
+    where: Sunday crawl | Woodhill Forest
+    where: Bob/GOPR0012.MP4 | Muriwai
+
+Use `.` for everything. A file's own place comes before its folder's, and what you type is used instead of the place found.
 
 | Filmed with | Date | Place |
 |---|---|---|

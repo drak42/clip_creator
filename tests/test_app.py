@@ -1,5 +1,5 @@
 """Run with: python3 tests/test_app.py   (it needs a screen; on Linux without one, use xvfb-run)"""
-import contextlib, io, os, sys, tempfile, time, unittest
+import contextlib, io, json, os, sys, tempfile, threading, time, unittest, urllib.request
 from pathlib import Path
 from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -75,11 +75,59 @@ class Window(unittest.TestCase):
         self.assertEqual(self.ran(lambda: self.a.make(True)), base + ['--draft'])
         self.assertEqual(self.ran(lambda: self.a.make(False)), base)
 
+    def ask(self, what, **details):
+        """What the page gets back when it asks the app for something."""
+        url, got = app.webbrowser.open.call_args_list[0][0][0], []
+        def go():
+            r = urllib.request.Request(url.replace('pick.html', what), json.dumps(details).encode() if details else None,
+                                       {'Origin': url[:url.index('/', 8)], 'Content-Type': 'application/json'})
+            got.append(json.load(urllib.request.urlopen(r, timeout=20)))
+        threading.Thread(target=go, daemon=True).start()
+        self.wait(lambda: got)
+        return got[0]
+
+    def test_build_from_page(self):
+        page, plan = self.d / 'pages', 'title: River crawl\nplace: none\n\na.mp4 | 0:00 | 2\n'
+        page.mkdir()
+        (page / 'pick.html').write_text('x')
+        self.a.page_folder.set(str(page))
+        self.a.open_page()
+        self.addCleanup(self.a.pages.close)
+        self.assertIn('Build the clip first', self.ask('share', site='youtube')['problem'])
+        fake = self.d / 'fake.py'                           # stands in for clip.py
+        fake.write_text('import sys, pathlib\np = pathlib.Path(sys.argv[2])\nprint("  50%")\n'
+                        'if "bad" in p.read_text(): sys.exit("Problem: That is no good.")\n'
+                        'kind = "draft" if "--draft" in sys.argv else "youtube"\n(p.parent / f"{p.stem}-{kind}.mp4").write_text("x")\n')
+        real = self.a.next
+
+        def instead():
+            name, command = self.a.steps[0]
+            self.a.steps[0] = name, [sys.executable, fake, *command[2:]]
+            real()
+        with mock.patch.object(self.a, 'next', instead):
+            for draft, name in ((True, 'plan-draft.mp4'), (False, 'plan-youtube.mp4')):
+                job = self.ask('build', plan=plan, draft=draft)['job']
+                self.wait(lambda: not self.a.job and not self.a.from_page)
+                s = self.ask('status')
+                self.assertEqual((s['job'], s['state'], s['files']), (job, 'done', [name]))
+            self.assertEqual([p.name for p in (self.d / 'Downloads').glob('*.txt')], ['plan.txt'])      # one plan for both
+            self.ask('build', plan=plan + '# bad', draft=False)
+            self.assertIn('busy', self.ask('build', plan=plan, draft=False)['problem'])
+            self.wait(lambda: not self.a.job and not self.a.from_page)
+        s = self.ask('status')
+        self.assertEqual((s['state'], s['text']), ('failed', 'That is no good.'))
+        with mock.patch.object(menu, 'reveal') as shown:
+            said = self.ask('share', site='youtube')
+        self.assertIn('plan-youtube.mp4', said['text'])
+        self.assertEqual(shown.call_args[0][0].name, 'plan-youtube.mp4')
+        self.assertEqual(app.webbrowser.open.call_args[0][0], 'https://www.youtube.com/upload')
+        self.assertEqual(self.root.clipboard_get(), 'River crawl')
+
     def test_watch(self):
         w = self.d / 'Drop'
         self.a.home.set(str(w))
         self.a.fill({'focus': 'rc cars', 'length': '30', 'moment': '5', 'clips': 'each', 'title': 'Trail | day: 1', 'music': 'driving', 'date': 'auto', 'place': 'Woodhill Forest', 'place on moments': 'on',
-                     'look': 'black and white', 'transition': 'mix', 'effect': 'slow zoom', 'photos': 'all', 'photo time': '2', 'photo zoom': 'off', 'for': 'whatsapp, youtube'})
+                     'look': 'black and white', 'transition': 'mix', 'effect': 'slow zoom', 'photos': 'all', 'photo time': '2', 'photo zoom': 'off', 'shape': 'upright', 'upright fit': 'whole', 'for': 'whatsapp, youtube'})
         self.assertEqual(self.ran(lambda: self.a.watch('--once', '--redo')), ['watch', str(w), '--once', '--redo'])      # a clip each can't be checked
         self.a.set['clips'].set(app.CLIPS['one'])
         self.a.page_folder.set(str(self.d / 'pages'))
@@ -97,7 +145,7 @@ class Window(unittest.TestCase):
         self.assertEqual(self.ran(self.a.watch), ['watch', str(w)])
         got = clip.read_request(w / 'clip.txt')
         want = {'focus': 'rc cars', 'length': 30, 'moment': 5, 'clips': 'each', 'title': 'Trail | day: 1', 'end': 'Thanks for watching', 'music': 'driving', 'date': 'auto', 'place': 'Woodhill Forest', 'place on moments': 'on',
-                'look': 'black and white', 'transition': 'mix', 'effect': 'slow zoom', 'photos': 'all', 'photo time': 2, 'photo zoom': 'off', 'for': 'youtube whatsapp'}
+                'look': 'black and white', 'transition': 'mix', 'effect': 'slow zoom', 'photos': 'all', 'photo time': 2, 'photo zoom': 'off', 'shape': 'upright', 'upright fit': 'whole', 'for': 'youtube whatsapp'}
         self.assertEqual({k: got[k] for k in want}, want)
         text = (w / 'clip.txt').read_text(encoding='utf-8')
         self.assertIn('# How long the clip should be', text)

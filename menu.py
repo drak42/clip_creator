@@ -18,6 +18,8 @@ DETAILS = {'none': 'No', 'auto': 'Yes, found automatically'}
 PHOTOS = {'some': 'Put a few between the video moments', 'all': 'Use as many as fit', 'none': 'No photos'}
 CORNER = {'off': 'No', 'on': 'Yes, in the top right corner'}
 ZOOM = {'on': 'Yes, a slow zoom in', 'off': 'No, keep them still'}
+SHAPES = {'wide': 'Wide, a normal video', 'upright': 'Upright, for Shorts and Reels'}
+FITS = {'fill': 'Fill the screen, losing the sides of wide videos', 'whole': 'Show it all, over a blurred copy'}
 TARGETS = {'youtube': 'YouTube', 'whatsapp': 'WhatsApp', 'youtube whatsapp': 'both'}
 
 
@@ -140,6 +142,16 @@ def show(p):
         os.startfile(p)
     else:
         subprocess.run(['open' if sys.platform == 'darwin' else 'xdg-open', str(p)], check=False)
+
+
+def reveal(p):
+    """Show a file in its folder, picked out so it is easy to drag."""
+    if sys.platform == 'darwin':
+        subprocess.run(['open', '-R', str(p)], check=False)
+    elif os.name == 'nt':
+        subprocess.run(f'explorer /select,"{p}"', check=False)
+    else:
+        show(Path(p).parent)
 
 
 def has(*modules):
@@ -304,6 +316,9 @@ def settings(file):
     new['look'] = pick('Look?', {k: k.capitalize() for k in clip.LOOKS}, now['look'].lower())
     new['transition'] = pick('Between moments?', {k: v.capitalize() for k, v in CHANGES.items()}, now['transition'].lower())
     new['effect'] = pick('On every moment?', {k: v.capitalize() for k, v in EFFECTS.items()}, now['effect'].lower())
+    new['shape'] = pick('Shape?', SHAPES, now['shape'].lower())
+    if new['shape'] == 'upright':
+        new['upright fit'] = pick('How should wide videos fit?', FITS, now['upright fit'].lower())
     new['for'] = pick('Make it for?', TARGETS, now['for'].lower())
     file.write_text(with_settings(text, new), encoding='utf-8')
     try:

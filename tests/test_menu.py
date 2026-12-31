@@ -66,21 +66,21 @@ class Menu(unittest.TestCase):
 
     def test_watch(self):
         w = self.d / 'Drop'
-        answers = ['rc cars', 30, 99, 5, 1, 2, 2, 2, 'Trail | day: 1', 'sub', '', 2, 3, 'Woodhill', 2, 3, 20, 3, 8, 2, 3]
+        answers = ['rc cars', 30, 99, 5, 1, 2, 2, 2, 'Trail | day: 1', 'sub', '', 2, 3, 'Woodhill', 2, 3, 20, 3, 8, 2, 2, 2, 3]
         said = self.type(3, w, *answers, 2, 'n', 'n')
         self.assertIn('from 1 to 30', said)
         self.assertEqual(self.ran.pop(), ['watch', str(w), '--once'])
         got = clip.read_request(w / 'clip.txt')
         want = {'focus': 'rc cars', 'length': 30, 'moment': 5, 'clips': 'one', 'photos': 'all', 'photo time': 2, 'photo zoom': 'off', 'title': 'Trail | day: 1', 'subtitle': 'sub', 'end': 'Thanks for watching', 'date': 'auto', 'place': 'Woodhill', 'place on moments': 'on',
-                'music': 'driving', 'sound': '20', 'look': 'film', 'transition': 'mix', 'effect': 'zoom', 'for': 'youtube whatsapp'}
+                'music': 'driving', 'sound': '20', 'look': 'film', 'transition': 'mix', 'effect': 'zoom', 'shape': 'upright', 'upright fit': 'whole', 'for': 'youtube whatsapp'}
         self.assertEqual({k: got[k] for k in want}, want)
         before = (w / 'clip.txt').read_text(encoding='utf-8')
         self.assertIn('# How long the clip should be', before)            # the notes are still there
-        self.type(4, '', *[''] * 20)                                       # Enter all the way keeps everything
+        self.type(4, '', *[''] * 22)                                       # Enter all the way keeps everything
         self.assertEqual((w / 'clip.txt').read_text(encoding='utf-8'), before)
         self.type(3, '', 'n', 3, 'n', 'n', 3, '', 'n', 1, 3, '', 'n', 4, 3, '', 'n', 2, '')
         self.assertEqual(self.ran, [['watch', str(w), '--once', '--redo'], ['watch', str(w)], ['watch', str(w), '--once', '--check', '--page', str(menu.HERE / 'work')]])
-        self.type(4, '', '-', '', '', 2, '-', '-', *[''] * 10)              # - clears; no title means no smaller line is asked for
+        self.type(4, '', '-', '', '', 2, '-', '-', *[''] * 12)              # - clears; no title means no smaller line is asked for
         got = clip.read_request(w / 'clip.txt')
         self.assertEqual((got['focus'], got['title'], got['subtitle'], got['end']), ('', '', '', ''))
 

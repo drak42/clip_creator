@@ -109,6 +109,9 @@ Each moment is: video, start time, seconds in the finished clip, then an effect 
 | `place on moments` | `on` shows the nearest town in the top right corner of each moment, if the video or photo says |
 | `transition` | how one moment changes to the next: `cut`, `fade`, `black`, `white`, `wipe`, `slide`, `circle` or `mix` |
 | `effect` | for every moment without its own: `none`, `zoom`, `slow`, `fast` or `slow zoom` |
+| `where` | types a place for a file or folder, such as `where: Sunday crawl \| Woodhill Forest` |
+| `shape` | `wide`, or `upright` for YouTube Shorts and Instagram Reels |
+| `upright fit` | in an upright clip, `fill` the screen or show the `whole` picture over a blurred copy |
 | `photo zoom` | `on` moves in slowly on photos, `off` keeps them still |
 | `for` | `youtube` (1080p), `whatsapp` (720p, aims for under 16 MB), or both |
 

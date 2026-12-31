@@ -27,6 +27,7 @@ jobs:
       - if: runner.os == 'Linux'
         run: sudo apt-get update -q && sudo apt-get install -yq xvfb
       - run: python tests/test_menu.py
+      - run: python tests/test_serve.py
       - run: eval "$SCREEN python tests/test_app.py"
       - name: Start the menu with its launcher
         if: runner.os != 'Windows'

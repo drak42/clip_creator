@@ -12,7 +12,7 @@ except ImportError:
     sys.exit('The app needs Tk, which this Python does not have. On Debian or Ubuntu: sudo apt install python3-tk'
              '\nWith Homebrew: brew install python-tk\nOr use the menu instead: python3 menu.py')
 
-import clip, menu
+import clip, menu, serve
 
 OWN = 'A file of my own'
 MUSIC = {**{k: v for k, v in clip.TUNES.items()}, 'none': 'No music', 'file': OWN}
@@ -24,15 +24,19 @@ DETAILS = {'none': 'Not shown', 'auto': 'Found automatically'}
 PHOTOS = {'some': 'A few between the moments', 'all': 'As many as fit', 'none': 'No photos'}
 CORNER = {'off': 'Not shown', 'on': 'Top right corner'}
 ZOOM = {'on': 'Slow zoom in', 'off': 'Keep still'}
+SHAPES = {'wide': 'Wide', 'upright': 'Upright, for Shorts and Reels'}
+FITS = {'fill': 'Fill the screen', 'whole': 'Show it all, over a blur'}
+SITES = {'youtube': ('YouTube', 'https://www.youtube.com/upload'), 'instagram': ('Instagram', 'https://www.instagram.com/')}
 TARGETS = {**menu.TARGETS, 'youtube whatsapp': 'Both'}
 START = {'focus': '', 'length': '60', 'moment': '4', 'clips': 'one', 'photos': 'some', 'photo time': '3', 'photo zoom': 'on', 'title': '', 'subtitle': '', 'date': 'none', 'place': 'none', 'place on moments': 'off', 'end': 'Thanks for watching', 'music': 'auto',
-         'music start': '0:00', 'sound': '0', 'look': 'vivid', 'transition': 'cut', 'effect': 'none', 'for': 'youtube'}
+         'music start': '0:00', 'sound': '0', 'look': 'vivid', 'transition': 'cut', 'effect': 'none', 'shape': 'wide', 'upright fit': 'fill', 'for': 'youtube'}
 
 
 class App:
     def __init__(self, root):
         self.root, self.job, self.steps, self.lines, self.loaded = root, None, [], queue.Queue(), None
-        self.over = self.stopping = False
+        self.over = self.stopping = self.from_page = False
+        self.pages, self.jobs_done, self.why, self.made, self.saved = serve.Pages(), 0, '', None, None
         last = menu.recall()
         root.title(f'clip_creator {clip.VERSION}')
         root.minsize(720, 640)
@@ -100,7 +104,7 @@ class App:
                 self.buttons.append(b)
 
     def scan_tab(self, last):
-        f = self.page('1. Pick moments', 'Look through a folder of videos and photos. A page then opens in your browser, where you pick the moments, wording, music and effects.')
+        f = self.page('1. Pick moments', 'Look through a folder of videos and photos. A page then opens in your browser, where you pick the moments, wording, music and effects, and build the clip.')
         self.videos, _ = self.entry(f, 1, 'Folder of videos', last.get('videos', ''), self.folder)
         self.only, _ = self.entry(f, 2, 'Only names with')
         self.star, _ = self.entry(f, 3, 'Star moments showing')
@@ -115,7 +119,7 @@ class App:
         self.row_of_buttons(f, 11, ('Look through the videos', self.scan, False), ('Open the page again', self.open_page, True))
 
     def make_tab(self, last):
-        f = self.page('2. Build a clip', 'Choose the plan you saved from the page. The newest is first. Try a quick draft before the real one.')
+        f = self.page('2. Build a clip', 'You can build from the page itself. Or choose a plan you saved from it here. The newest is first. Try a quick draft before the real one.')
         self.plans, self.extra = [], None
         box = ttk.Frame(f)
         box.grid(row=1, column=0, columnspan=3, sticky='ew')
@@ -126,6 +130,7 @@ class App:
         ttk.Label(f, text='Leave this empty to save it next to the plan.').grid(row=3, column=1, sticky='w')
         self.row_of_buttons(f, 4, ('Quick draft', lambda: self.make(True), False), ('Build the clip', lambda: self.make(False), False),
                             ('Choose another plan...', self.other_plan, True))
+        self.row_of_buttons(f, 5, *((f'Put it on {name}...', lambda site=site: self.share(site), True) for site, (name, _) in SITES.items()))
         self.list_plans()
 
     def watch_tab(self, last):
@@ -161,7 +166,9 @@ class App:
         s['photos'] = self.choice(b, 7, 'Photos', PHOTOS, 'some')
         s['photo time'], _ = self.entry(b, 8, 'Each photo, seconds', width=8)
         s['photo zoom'] = self.choice(b, 9, 'Photo movement', ZOOM, 'on')
-        s['for'] = self.choice(a, 10, 'Make it for', TARGETS, 'youtube')
+        s['shape'] = self.choice(a, 10, 'Shape', SHAPES, 'wide')
+        s['upright fit'] = self.choice(b, 10, 'Wide videos, if upright', FITS, 'fill')
+        s['for'] = self.choice(a, 11, 'Make it for', TARGETS, 'youtube')
         self.fill(START)
         self.first = tk.BooleanVar(value=True)
         ttk.Checkbutton(f, text='Let me check the moments and words before a clip is built (not used by Start watching)', variable=self.first).grid(
@@ -240,7 +247,7 @@ class App:
         self.steps = [('Setting up', s) for s in steps]
         if args:
             self.steps.append((name, [menu.PYTHON, menu.HERE / 'clip.py', *args]))
-        self.done, self.stopping = done, False
+        self.done, self.stopping, self.why = done, False, ''
         for b in self.buttons:
             b.configure(state='disabled')
         self.stop_button.configure(state='normal')
@@ -270,7 +277,25 @@ class App:
                     self.lines.put(line)
         self.lines.put(job.wait())
 
+    def answer(self):
+        """Do what the page in the browser asks."""
+        try:
+            while True:
+                what, details, answer = self.pages.asks.get_nowait()
+                if answer.late:
+                    continue
+                try:
+                    answer.put(self.build_from_page(details) if what == 'build' else self.share(details.get('site'), True))
+                except (clip.Problem, OSError, UnicodeError) as e:
+                    answer.put({'problem': str(e)})
+        except queue.Empty:
+            pass
+
+    def tell_page(self, state, **more):
+        self.pages.status = {'job': self.jobs_done, 'state': state, 'text': self.status.get(), 'percent': float(self.bar['value']), **more}
+
     def poll(self):
+        self.answer()
         try:
             while True:
                 got = self.lines.get_nowait()
@@ -281,6 +306,8 @@ class App:
                     else:
                         self.finish(got == 0)
                     continue
+                if got.startswith('Problem: ') or self.why:
+                    self.why = (self.why + got)[:1000]
                 far = re.match(r'\s+(\d[\d,]*/\d[\d,]* .*?, )?(\d+)%(.*)', got)
                 if far and not self.stopping:
                     self.bar['value'] = int(far[2])
@@ -289,6 +316,8 @@ class App:
                 self.over = got.endswith('\r')      # the next line replaces this one, as in a terminal
         except queue.Empty:
             pass
+        if self.from_page:
+            self.tell_page('running')
         self.root.after(100, self.poll)
 
     def finish(self, worked):
@@ -300,6 +329,11 @@ class App:
         self.stop_button.configure(state='disabled')
         if worked and not self.stopping and self.done:
             self.safely(self.done)
+        if self.from_page:
+            self.from_page = False
+            good = worked and not self.stopping
+            self.tell_page('done' if good else 'failed', files=[p.name for p in self.latest] if good else [],
+                           text='' if good else 'Stopped.' if self.stopping else self.why.removeprefix('Problem: ').strip() or 'That did not work. The app says why.')
         self.list_plans()
 
     def stop(self):
@@ -335,6 +369,7 @@ class App:
                     job.wait(3)
                 except subprocess.TimeoutExpired:
                     job.kill() if os.name == 'nt' else self.end(job)
+        self.pages.close()
         self.root.destroy()
 
     # ---- the jobs
@@ -361,7 +396,7 @@ class App:
 
         def done():
             self.open_page()
-            self.say('The page should open in your browser. Pick your moments, press Save plan, then use the "2. Build a clip" tab.\n')
+            self.say('The page should open in your browser. Pick your moments, then press Quick draft or Build the clip there.\n')
         self.start([*args, '--out', out], 'Looking through the videos', done, bool(focus))
 
     def whole(self, v, what, low, high=None):
@@ -371,7 +406,13 @@ class App:
         page = menu.tidy(self.page_folder.get()).resolve() / 'pick.html'
         if not page.is_file():
             raise clip.Problem('There is no page yet. Look through some videos first.')
-        webbrowser.open(page.as_uri())
+        self.show_page(page.parent)
+
+    def show_page(self, folder):
+        try:
+            webbrowser.open(self.pages.url(folder))
+        except OSError:                             # it still works as a plain file, with Save plan
+            webbrowser.open((folder / 'pick.html').as_uri())
 
     def list_plans(self):
         chosen = self.chosen()
@@ -401,20 +442,71 @@ class App:
         plan = self.chosen()
         if not plan:
             raise clip.Problem('There are no plans yet. Save one from the page, or choose one.')
+        self.build(plan, draft)
+
+    def build(self, plan, draft):
         out = menu.tidy(self.save_in.get()).resolve() if self.save_in.get().strip() else plan.parent
         menu.remember(plan=plan)
-        began = time.time() - 2
+        before = {*out.glob('*.mp4')}
 
         def done():
-            for p in out.glob(f'{menu.glob_safe(plan.stem)}-*.mp4'):
-                if p.stat().st_mtime >= began:
-                    menu.show(p)
+            self.latest = sorted(p for p in out.glob(f'{menu.glob_safe(plan.stem)}-*.mp4') if p not in before)
+            if self.latest and not draft:           # the YouTube one, if there is a WhatsApp one too
+                self.made = next((p for p in self.latest if '-youtube' in p.name), self.latest[0]), title
+            for p in self.latest:
+                menu.show(p)
+        self.latest, title = [], next((line.partition(':')[2].strip() for line in plan.read_text(encoding='utf-8-sig').splitlines() if line.lower().startswith('title:')), '')
         self.start(['make', plan, '--out', out, *(['--draft'] if draft else [])], 'Building a draft' if draft else 'Building the clip', done)
+
+    def build_from_page(self, details):
+        """Save the plan the page sent, and build it."""
+        text, draft = details.get('plan'), bool(details.get('draft'))
+        if not isinstance(text, str):
+            raise clip.Problem('The page did not send a plan.')
+        if self.job or self.steps:
+            raise clip.Problem('The app is busy with something else. Wait for it, or press Stop there.')
+        if self.missing(False):
+            raise clip.Problem('Press Set up in the app first.')
+        if not (self.saved and self.saved.is_file() and self.saved.read_text(encoding='utf-8') == text):      # a draft, then the real one: one plan
+            home = Path.home() / 'Downloads'
+            self.saved = clip.free_name((home if home.is_dir() else Path.home()) / 'plan.txt')
+            self.saved.write_text(text, encoding='utf-8')
+        self.jobs_done += 1
+        self.from_page = True                       # first, as it can fail straight away
+        self.tell_page('running')
+        try:
+            self.build(self.saved, draft)
+        except Exception:
+            self.from_page = False
+            raise
+        return {'job': self.jobs_done}
+
+    def share(self, site, from_page=False):
+        """Get the finished clip ready to upload: show the file, copy its title, and open the website."""
+        if site not in SITES:
+            raise clip.Problem('That website is not known.')
+        name, address = SITES[site]
+        file, title = self.made or (None, '')
+        if not file or not file.is_file():
+            if from_page:
+                raise clip.Problem('Build the clip first. A draft is too small to share.')
+            got = filedialog.askopenfilename(title=f'Which clip should go on {name}?', filetypes=[('Clips', '*.mp4')])
+            if not got:
+                return
+            file, title = Path(got), ''
+        if title:
+            self.root.clipboard_clear()
+            self.root.clipboard_append(title)
+        webbrowser.open(address)
+        menu.reveal(file)
+        text = f'Drag {file.name} from its folder onto the {name} page.' + (' Its title is copied, ready to paste.' if title else '')
+        self.say(f'\n{text}\n')
+        return {'text': text}
 
     # ---- the watch folder
 
     def fill(self, values):
-        shown = {'date': DETAILS, 'place': DETAILS, 'place on moments': CORNER, 'clips': CLIPS, 'look': LOOKS, 'transition': CHANGES, 'effect': EFFECTS, 'photos': PHOTOS, 'photo zoom': ZOOM, 'for': TARGETS}
+        shown = {'date': DETAILS, 'place': DETAILS, 'place on moments': CORNER, 'clips': CLIPS, 'look': LOOKS, 'transition': CHANGES, 'effect': EFFECTS, 'photos': PHOTOS, 'photo zoom': ZOOM, 'shape': SHAPES, 'upright fit': FITS, 'for': TARGETS}
         for k, v in values.items():
             if k == 'music':
                 known = v.lower() in MUSIC and v.lower() != 'file'
@@ -447,7 +539,7 @@ class App:
         new.update(length=self.number(self.set['length'], 'Clip length', 1, 1800), sound=self.number(self.set['sound'], 'Camera sound', 0, 100))
         new['moment'] = self.number(self.set['moment'], 'Each moment', 1, float(new['length']))
         new['photo time'] = self.number(self.set['photo time'], 'Each photo', 1, 60)
-        for k, options in (('date', DETAILS), ('place', DETAILS), ('place on moments', CORNER), ('clips', CLIPS), ('music', MUSIC), ('look', LOOKS), ('transition', CHANGES), ('effect', EFFECTS), ('photos', PHOTOS), ('photo zoom', ZOOM), ('for', TARGETS)):
+        for k, options in (('date', DETAILS), ('place', DETAILS), ('place on moments', CORNER), ('clips', CLIPS), ('music', MUSIC), ('look', LOOKS), ('transition', CHANGES), ('effect', EFFECTS), ('photos', PHOTOS), ('photo zoom', ZOOM), ('shape', SHAPES), ('upright fit', FITS), ('for', TARGETS)):
             new[k] = key(options, k)
         if new['music'] == 'file':
             song = menu.tidy(self.song.get()) if self.song.get().strip() else None
@@ -478,8 +570,8 @@ class App:
 
             def check():
                 if (out / 'pick.html').is_file() and (out / 'pick.html').stat().st_mtime >= began:
-                    webbrowser.open((out / 'pick.html').as_uri())
-                    self.say('The page should open in your browser. Check the moments and words, press Save plan, then use the "2. Build a clip" tab.\n')
+                    self.show_page(out)
+                    self.say('The page should open in your browser. Check the moments and words, then press Quick draft or Build the clip there.\n')
                 else:
                     self.status.set('There was nothing to check. The reason is below.')
             self.start(['watch', home, *switches, '--check', '--page', out], 'Choosing moments', check, focus)

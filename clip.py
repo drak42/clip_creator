@@ -7,7 +7,7 @@
 
 Your originals are only ever read, never changed.
 """
-import argparse, array, json, math, os, random, re, shutil, subprocess, sys, tempfile, time, wave
+import argparse, array, json, math, os, random, re, shutil, subprocess, sys, tempfile, time, unicodedata, wave
 from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 from pathlib import Path
@@ -17,7 +17,7 @@ import focus
 import photos
 import remember
 
-VERSION = '1.2.0'          # CHANGELOG.md says what changed
+VERSION = '1.3.0'          # CHANGELOG.md says what changed
 
 VIDEO = {'.mp4', '.mov', '.m4v', '.mkv', '.avi', '.mts', '.webm'}
 BUNDLED = ['/Applications/Shotcut.app/Contents/MacOS', r'C:\Program Files\Shotcut', '/opt/homebrew/bin', '/usr/local/bin']
@@ -39,7 +39,8 @@ LOOKS = {       # name: FFmpeg filters
 CHANGES = {'cut': '', 'fade': 'fade', 'black': 'fadeblack', 'white': 'fadewhite', 'wipe': 'wipeleft', 'slide': 'slideleft', 'circle': 'circleopen'}
 MIX = ['fade', 'slide', 'circle', 'wipe']                 # what "mix" goes through in turn
 EFFECTS = {'none', 'zoom', 'slow', 'fast', 'slow zoom'}   # for every moment that has none of its own
-DEFAULTS = {'folder': '.', 'title': '', 'subtitle': '', 'date': 'none', 'place': 'none', 'place on moments': 'off', 'end': '', 'music': 'auto', 'music start': '0', 'sound': '0', 'look': 'vivid', 'transition': 'cut', 'effect': 'none', 'photo zoom': 'on', 'for': 'youtube'}
+DEFAULTS = {'folder': '.', 'title': '', 'subtitle': '', 'date': 'none', 'place': 'none', 'place on moments': 'off', 'end': '', 'music': 'auto', 'music start': '0', 'sound': '0', 'look': 'vivid', 'transition': 'cut', 'effect': 'none', 'photo zoom': 'on', 'shape': 'wide', 'upright fit': 'fill', 'for': 'youtube'}
+SIDES = {'left', 'middle', 'right', 'whole'}               # which part of a moment an upright clip keeps
 
 
 class Problem(Exception):
@@ -161,7 +162,7 @@ def probe(path):
     w, h = v[0].get('width') or 16, v[0].get('height') or 9
     if any(round(float(x)) % 180 for x in turned):          # phones save an upright video on its side, with a note to turn it
         w, h = h, w
-    return {'seconds': float(d['format']['duration']), 'fps': fps or 30, 'wide': .98 < w / h / (16 / 9) < 1.02, 'hdr': v[0].get('color_transfer') in ('arib-std-b67', 'smpte2084'),
+    return {'seconds': float(d['format']['duration']), 'fps': fps or 30, 'wide': .98 < w / h / (16 / 9) < 1.02, 'ratio': w / h, 'hdr': v[0].get('color_transfer') in ('arib-std-b67', 'smpte2084'),
             'audio': any(s['codec_type'] == 'audio' for s in d['streams'])}
 
 
@@ -177,7 +178,8 @@ def sdr():
 def backdrop(i, W, H):
     """Filters that put a video of another shape over a blurred, darker copy of itself, as photos.frame() does."""
     half = "lutyuv=y='16+(val-16)/2':u='128+(val-128)/2':v='128+(val-128)/2'"
-    return (f'format=yuv420p,setsar=1,split[f{i}][b{i}];[b{i}]scale=240:136:force_original_aspect_ratio=increase,crop=240:136,gblur=sigma=6,'
+    w, h = (240, 136) if W > H else (136, 240)
+    return (f'format=yuv420p,setsar=1,split[f{i}][b{i}];[b{i}]scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},gblur=sigma=6,'
             f'scale={W}:{H}:flags=bicubic,setsar=1,{half}[c{i}];[c{i}][f{i}]overlay=(W-w)/2:(H-h)/2')
 
 
@@ -196,6 +198,31 @@ def when_where(path):
         return filmed.details(tags, bool(gps) or any('GoPro' in s.get('tags', {}).get('handler_name', '') for s in streams), track)
     except (Problem, photos.Unreadable, OSError, ValueError):
         return {'date': None, 'place': None}
+
+
+def steps(path):
+    """'./Sunday/a.mp4' to ('Sunday', 'a.mp4'), so places can be typed for a file or for a folder."""
+    text = unicodedata.normalize('NFC', str(path))
+    return tuple(x for x in (text.replace('\\', '/') if os.name == 'nt' else text).split('/') if x not in ('', '.'))
+
+
+def covers(top, file):
+    """True if top is this file, or a folder it is in."""
+    top = steps(top)
+    return steps(file)[:len(top)] == top
+
+
+def typed_place(where, file):
+    """The place typed for this file, or for the nearest folder it is in. '' if there is none."""
+    return max(((len(steps(top)), n, place) for n, (top, place) in enumerate(where) if covers(top, file)), default=(0, 0, ''))[2]
+
+
+def where_line(text, at):
+    """'Sunday | Woodhill Forest' to ('Sunday', 'Woodhill Forest')"""
+    top, _, place = (x.strip() for x in text.partition('|'))
+    if not top or not place:
+        raise Problem(f'{at} is not right. It should look like: where: file or folder | the place')
+    return top, place
 
 
 def clock(s):
@@ -422,9 +449,16 @@ def write_page(out, folder, rows, stars, focus_on, mine, picks=None, settings=No
     out, words = out.expanduser().resolve(), wording(Path(__file__).resolve().parent)
     for d in ('frames', 'tunes', 'looks'):
         (out / d).mkdir(parents=True, exist_ok=True)
-    when = each(lambda f: remember.known(f).get('filmed', lambda: filmed.line('auto', 'auto', [when_where(f)])), [r[0] for r in rows], 4, 'dates and places')
+    def details(f):
+        k = remember.known(f)
+        if 'filmed' not in k.notes or 'place' not in k.notes:
+            d = when_where(f)
+            k.notes.update(filmed=filmed.line('auto', 'auto', [d]), place=filmed.places([d['place']] if d['place'] else []))
+            k.save()
+        return k.notes['filmed'], k.notes['place']
+    when = each(details, [r[0] for r in rows], 4, 'dates and places')
     stars, data, where, used = set(stars), [], {}, set()
-    for n, ((f, long, shots), said) in enumerate(zip(rows, when)):
+    for n, ((f, long, shots), (said, place)) in enumerate(zip(rows, when)):
         still, some = photos.is_photo(f), []
         for i, s in enumerate(shots):
             name = f'photo_{n:05d}.jpg' if still else f'{n:03d}_{i:05d}.jpg'
@@ -432,7 +466,7 @@ def write_page(out, folder, rows, stars, focus_on, mine, picks=None, settings=No
             used.add(name)
             where[id(s)] = n, i
             some.append({'t': round(s['t'], 1), 'img': 'frames/' + name, 'score': s['score'], 'star': (n, i) in stars})
-        data.append({'file': f.relative_to(folder).as_posix(), 'photo': still, 'seconds': round(long, 1), 'filmed': said, 'shots': some})
+        data.append({'file': f.relative_to(folder).as_posix(), 'photo': still, 'seconds': round(long, 1), 'filmed': said, 'place': place, 'shots': some})
     for p in (out / 'frames').iterdir():                # pictures for the page this one replaces
         if re.fullmatch(r'(\d{3,}|photo)_\d{5}\.jpg', p.name) and p.name not in used:
             p.unlink(missing_ok=True)
@@ -496,7 +530,8 @@ def check(s, base):
     s['for'] = s['for'].lower().replace(',', ' ').split()
     if not s['for'] or set(s['for']) - {'youtube', 'whatsapp'}:
         raise Problem('for must be youtube, whatsapp, or both')
-    for k, allowed in (('look', LOOKS), ('transition', [*CHANGES, 'mix']), ('effect', sorted(EFFECTS)), ('photo zoom', ('on', 'off')), ('place on moments', ('on', 'off'))):
+    for k, allowed in (('look', LOOKS), ('transition', [*CHANGES, 'mix']), ('effect', sorted(EFFECTS)), ('photo zoom', ('on', 'off')), ('place on moments', ('on', 'off')),
+                       ('shape', ('wide', 'upright')), ('upright fit', ('fill', 'whole'))):
         s[k] = ' '.join(s[k].lower().split()) or DEFAULTS[k]
         if s[k] not in allowed:
             raise Problem(f'{k} must be one of: {", ".join(allowed)}')
@@ -560,19 +595,24 @@ def read_plan(path):
     path = Path(path).expanduser()
     if not path.is_file():
         raise Problem(f'Plan not found: {path}')
-    s, clips = dict(DEFAULTS), []
+    s, clips, where = dict(DEFAULTS), [], []
     for n, line in enumerate(path.read_text(encoding='utf-8-sig').splitlines(), 1):
         line = line.strip()
         if not line or line.startswith('#'):
             continue
         k, colon, v = line.partition(':')
+        if colon and k.strip().lower() == 'where':
+            where.append(where_line(v, f'Line {n} of the plan'))
+            continue
         if '|' in line and k.strip().lower() not in s:
             p = [x.strip() for x in line.split('|')]
             try:
                 clip = {'file': p[0], 'start': seconds(p[1]), 'length': seconds(p[2]),
                         'caption': '|'.join(line.split('|')[4:]).strip()}
-                clip.update(effects(p[3] if len(p) > 3 else ''), own=len(p) > 3 and bool(p[3]))
-                if not p[0] or clip['length'] < 0.5:
+                said = p[3].lower().split() if len(p) > 3 else []
+                side, rest = [w for w in said if w in SIDES], [w for w in said if w not in SIDES]
+                clip.update(effects(' '.join(rest)), own=bool(rest), side=side[0] if side else '')
+                if len(side) > 1 or not p[0] or clip['length'] < 0.5:
                     raise ValueError
             except (ValueError, IndexError):
                 raise Problem(f'Line {n} of the plan is not right: {line}\n'
@@ -585,6 +625,7 @@ def read_plan(path):
     if not clips:
         raise Problem('The plan has no moments in it.')
     check(s, path.parent)
+    s['where'] = where
     base = (path.parent / Path(s['folder']).expanduser()).resolve()
     for c in clips:
         c['path'] = base / c['file']
@@ -595,27 +636,30 @@ def read_plan(path):
 
 # ---------------------------------------------------------------- titles and music
 
-def card(path, big, small='', note='', middle=False, caption=False, plain=False):
+def card(path, big, small='', note='', middle=False, caption=False, plain=False, size=(1920, 1080)):
     Image, ImageDraw, ImageFont, *_ = pillow()
     name = next((f for f in FONTS if Path(f).is_file()), None)
     font = lambda n: ImageFont.truetype(name, n) if name else ImageFont.load_default(n)
-    im = Image.new('RGBA', (1920, 1080))
+    W, H = size
+    im = Image.new('RGBA', size)
+    # On an upright clip, keep clear of the buttons and names that YouTube and Instagram put over it.
+    room, left, top, foot = (1600, 140, 70, 1000) if W > H else (840, 120, 220, H - 440)
     d = ImageDraw.Draw(im)
     if not small:                                       # the date and place take the smaller line's spot
         small, note = note, ''
     size = 58 if caption or plain else 84
-    while size > 30 and d.textlength(big, font(size)) > 1600:
+    while size > 30 and d.textlength(big, font(size)) > room:
         size -= 4
     sub = 42
-    while sub > 20 and d.textlength(small, font(sub)) > 1600:
+    while sub > 20 and d.textlength(small, font(sub)) > room:
         sub -= 2
     tiny = 36
-    while tiny > 20 and d.textlength(note, font(tiny)) > 1600:
+    while tiny > 20 and d.textlength(note, font(tiny)) > room:
         tiny -= 2
     w = max(d.textlength(big, font(size)), d.textlength(small, font(sub)) if small else 0, d.textlength(note, font(tiny)) if note else 0)
     h = 100 if caption or plain else 245 if note else 190 if small else 140
-    x = (1920 - w) / 2 if middle else 140
-    y = (1080 - h) / 2 if middle else 70 if caption else 1000 - h      # captions sit at the top, clear of the title
+    x = (W - w) / 2 if middle else left
+    y = (H - h) / 2 if middle else top if caption else foot - h      # captions sit at the top, clear of the title
     d.rounded_rectangle((x - 50, y, x + w + 50, y + h), 22, (12, 18, 24, 205))
     d.rectangle((x - 50, y + (18 if caption or plain else 24), x - 40, y + h - (18 if caption or plain else 24)), (255, 112, 32, 255))
     d.text((x, y + (50 if caption or plain else 70)), big, (255, 255, 255), font(size), 'lm')
@@ -627,19 +671,20 @@ def card(path, big, small='', note='', middle=False, caption=False, plain=False)
     return x + w + 50                                   # how far across it reaches
 
 
-def corner(path, text, reach=0):
+def corner(path, text, reach=0, size=(1920, 1080)):
     """A small label at the top right. It goes lower if a caption reaches across to it."""
     Image, ImageDraw, ImageFont, *_ = pillow()
     name = next((f for f in FONTS if Path(f).is_file()), None)
     font = lambda n: ImageFont.truetype(name, n) if name else ImageFont.load_default(n)
-    im = Image.new('RGBA', (1920, 1080))
+    W, H = size
+    im = Image.new('RGBA', size)
     d = ImageDraw.Draw(im)
-    size = 36
+    size, top = 36, 70 if W > H else 220
     while size > 20 and d.textlength(text, font(size)) > 800:
         size -= 2
-    x = 1800 - d.textlength(text, font(size))
-    y = 190 if reach > x - 50 else 70
-    d.rounded_rectangle((x - 30, y, 1830, y + 64), 16, (12, 18, 24, 205))
+    x = W - 120 - d.textlength(text, font(size))
+    y = top + 120 if reach > x - 50 else top
+    d.rounded_rectangle((x - 30, y, W - 90, y + 64), 16, (12, 18, 24, 205))
     d.text((x, y + 32), text, (255, 255, 255), font(size), 'lm')
     im.save(path)
 
@@ -760,6 +805,11 @@ def make(a):
     clips = [{**c, 'length': (y - x) / fps} for c, x, y in zip(clips, starts, starts[1:])]
     n, total = len(clips), starts[-1] / fps
     W, H = (960, 540) if a.draft else (1920, 1080)
+    upright, paper = s['shape'] == 'upright', {}
+    if upright:
+        W, H, paper = H, W, {'size': (1080, 1920)}
+        if total > 180:
+            print('This is over 3 minutes, so YouTube will not show it as a Short.', flush=True)
     rate = min(4000, int(15 * 8 * 1000 / total) - 140)      # aim to stay under 16 MB
     if 'whatsapp' in kinds and rate < 300:
         raise Problem('This is too long for WhatsApp. Keep it under about 4 minutes.')
@@ -772,11 +822,18 @@ def make(a):
     cards = []
     each_place = s['place on moments'] == 'on'
     found = {p: when_where(p) for p in dict.fromkeys(c['path'] for c in clips)} if each_place or 'auto' in (s['date'].lower(), s['place'].lower()) else {}
+    for p, file in dict.fromkeys((c['path'], c['file']) for c in clips):
+        typed = typed_place(s['where'], file)
+        if typed and found:
+            found[p] = {**found[p], 'place': (typed, '')}
+    for top, place in s['where']:
+        if not any(covers(top, c['file']) for c in clips):
+            print(f'No moment is from "{top}", so its place, {place}, is not used.', flush=True)
     note = intro(s, list(found.values()))
     spots = [filmed.places([found[c['path']]['place']]) if each_place and found[c['path']]['place'] else '' for c in clips]
     if each_place:
         lost = sum(not f['place'] for f in found.values())
-        print(f'Place on each moment: {len(found) - lost} of {count(len(found), "file")} say where they were taken.' + (' The rest show no place.' if lost else ''), flush=True)
+        print(f'Place on each moment: {len(found) - lost} of {count(len(found), "file")} have one.' + (' The rest show no place.' if lost else ''), flush=True)
     if s['title'] or note:
         cards.append((s['title'] or note, s['subtitle'] if s['title'] else '', {'note': note} if s['title'] else {'plain': True}, min(0.5, total / 4), min(3.5, total - 0.5)))
     if s['end']:
@@ -788,11 +845,12 @@ def make(a):
         c = clips[i]
         long = c['length'] + (over if i < n - 1 else 0)
         big = 1 if a.draft else 2                           # zooming a larger picture moves more smoothly
+        side = (c['side'] or ('whole' if s['upright fit'] == 'whole' else 'middle')) if upright else 'whole'
         if info[c['path']].get('photo'):
             pic = tmp / f'photo{i}.png'
             if not pic.is_file():
                 try:
-                    photos.frame(c['path'], pic, (W * big, H * big) if c['zoom'] else (W, H), c['zoom'])
+                    photos.frame(c['path'], pic, (W * big, H * big) if c['zoom'] else (W, H), c['zoom'], side)
                 except photos.Unreadable as e:
                     raise Problem(str(e))
             move = (f'zoompan=z=\'1+{photos.GROW - 1:.2f}*min(1,on/{long * fps:.1f})\':x=\'iw/2-iw/zoom/2\':y=\'ih/2-ih/zoom/2\''
@@ -801,9 +859,16 @@ def make(a):
                                  f'format=yuv420p,tpad=stop_mode=clone:stop_duration=1,trim=end_frame={round(long * fps)}')
         zoom = (f',scale={W * big}:{H * big},zoompan=z=\'1+0.15*min(1,on/{long * fps:.1f})\':x=\'iw/2-iw/zoom/2\':y=\'ih/2-ih/zoom/2\''
                 f':d=1:s={W}x{H}:fps={fps}' if c['zoom'] else '')
+        def laid_out():
+            colours = sdr() if info[c['path']]['hdr'] else ''
+            if side != 'whole':                             # fill the screen, and lose what doesn't fit
+                across = {'left': '0', 'middle': '(iw-ow)/2', 'right': 'iw-ow'}[side]
+                return f'scale={W}:{H}:force_original_aspect_ratio=increase:force_divisible_by=2{colours},crop={W}:{H}:{across}:(ih-oh)/2'
+            same = .98 < info[c['path']]['ratio'] / (W / H) < 1.02
+            return (f'scale={W}:{H}:force_original_aspect_ratio=decrease{colours},'
+                    + (f'pad={W}:{H}:(ow-iw)/2:(oh-ih)/2' if same else backdrop(k, W, H)))
         return (['-threads', '2', '-ss', f'{c["start"]:.3f}', '-t', f'{long * c["speed"]:.3f}', '-i', c['path']],
-                f'[{k}:v:0]setpts=(PTS-STARTPTS)/{c["speed"]},scale={W}:{H}:force_original_aspect_ratio=decrease{sdr() if info[c["path"]]["hdr"] else ""},'
-                f'{f"pad={W}:{H}:(ow-iw)/2:(oh-ih)/2" if info[c["path"]]["wide"] else backdrop(k, W, H)},setsar=1,fps={fps}{zoom},{LOOKS[s["look"]]},format=yuv420p,'
+                f'[{k}:v:0]setpts=(PTS-STARTPTS)/{c["speed"]},{laid_out()},setsar=1,fps={fps}{zoom},{LOOKS[s["look"]]},format=yuv420p,'
                 f'tpad=stop_mode=clone:stop_duration=2,trim=end_frame={round(long * fps)}')
 
     def piece(number, first, end, tmp, tell):
@@ -838,7 +903,7 @@ def make(a):
             if not starts[first] <= at * fps + .01 < starts[end]:
                 continue
             at -= starts[first] / fps
-            across = card(tmp / f'card{j}.png', top, small, **style)
+            across = card(tmp / f'card{j}.png', top, small, **style, **paper)
             if style.get('caption'):
                 reach[round(at * fps) + starts[first]] = across
             soft = min(0.4, long / 4)
@@ -854,7 +919,7 @@ def make(a):
             while j < end and spots[j] == spots[i]:
                 j += 1
             if spots[i]:
-                corner(tmp / f'spot{i}.png', spots[i], max(reach.get(x, 0) for x in starts[i:j]))
+                corner(tmp / f'spot{i}.png', spots[i], max(reach.get(x, 0) for x in starts[i:j]), **paper)
                 long, at = (starts[j] - starts[i]) / fps, (starts[i] - starts[first]) / fps
                 soft = min(0.4, long / 4)
                 fades = '' if i and spots[i - 1] == spots[i] else f',fade=t=in:d={soft:.3f}:alpha=1'
@@ -871,7 +936,7 @@ def make(a):
         outs = []
         for i, kind in enumerate(kinds):
             if kind == 'whatsapp':
-                g.append(f'[p{i}]scale=1280:720{f",framestep={step}" if step > 1 else ""}[q{i}]')
+                g.append(f'[p{i}]scale={'720:1280' if upright else '1280:720'}{f",framestep={step}" if step > 1 else ""}[q{i}]')
                 enc = ['-preset', 'fast', '-b:v', f'{rate}k', '-maxrate', f'{rate}k', '-bufsize', f'{rate}k']
             else:
                 g.append(f'[p{i}]null[q{i}]')
@@ -921,7 +986,7 @@ def make(a):
                      f'afade=t=in:d=0.3,afade=t=out:st={max(0, total - 1.5):.3f}:d=1.5,atrim=duration={total:.3f},asplit={len(kinds)}' + ''.join(f'[s{i}]' for i in range(len(kinds))))
         outs, names = [], []
         for i, kind in enumerate(kinds):
-            names.append((tmp / f'{kind}.mp4', free_name(outdir / f'{stem}-{kind}.mp4')))
+            names.append((tmp / f'{kind}.mp4', free_name(outdir / f'{stem}-{kind}{"-upright" if upright else ""}.mp4')))
             outs += ['-map', f'{i}:v:0', '-c:v', 'copy'] + (['-map', f'[s{i}]', '-c:a', 'aac', '-b:a', '128k' if kind == 'whatsapp' else '192k'] if sounds else [])
             outs += ['-map_metadata', '-1', '-movflags', '+faststart', names[-1][0]]
         print('Adding the sound...' if sounds else 'Finishing...', flush=True)
@@ -972,6 +1037,9 @@ place: none
 # on = also show the nearest town in the top right corner of every moment, if the video or photo says where it was taken.
 place on moments: off
 
+# Type a place yourself for a file or folder, one to a line. It is used instead of the one found. For example:
+# where: Sunday crawl | Woodhill Forest
+
 # auto, calm, driving, none, or the path to a music file
 music: auto
 music start: 0:00
@@ -988,6 +1056,12 @@ transition: cut
 # On every moment: none, zoom, slow, fast, slow zoom
 effect: none
 
+# wide for a normal video, or upright for YouTube Shorts and Instagram Reels
+shape: wide
+
+# In an upright clip: fill the screen, which loses the sides of wide videos, or show the whole picture over a blurred copy
+upright fit: fill
+
 # youtube, whatsapp, or both
 for: youtube
 """
@@ -996,15 +1070,19 @@ for: youtube
 def read_request(path):
     s = {**DEFAULTS, **WATCH}
     del s['folder']
+    where = []
     for n, line in enumerate(path.read_text(encoding='utf-8-sig').splitlines(), 1):
         line = line.strip()
         k, colon, v = line.partition(':')
         k = k.strip().lower()
         if not line or line.startswith('#'):
             continue
+        if colon and k == 'where':
+            where.append(where_line(v, f'Line {n} of {path.name}'))
+            continue
         if not colon or k not in s:
             raise Problem(f'Line {n} of {path.name} is not understood: {line}')
-        s[k] = v.strip() or (s[k] if k in ('length', 'moment', 'clips', 'photos', 'photo time', 'photo zoom', 'sound', 'look', 'transition', 'effect', 'for', 'music start') else '')
+        s[k] = v.strip() or (s[k] if k in ('length', 'moment', 'clips', 'photos', 'photo time', 'photo zoom', 'sound', 'look', 'transition', 'effect', 'for', 'music start', 'place on moments', 'shape', 'upright fit') else '')
     raw = dict(s)
     check(s, path.parent)
     try:
@@ -1022,6 +1100,7 @@ def read_request(path):
     raw.update(length=length, moment=moment, clips=s['clips'].lower(), photos=s['photos'].lower(), **{'photo time': photo}, focus=', '.join(focus.words(s['focus'])))
     if isinstance(s['music'], Path):
         raw['music'] = str(s['music'])
+    raw['where'] = where
     return raw
 
 
@@ -1112,7 +1191,7 @@ def auto_clip(files, home, ask, say, page=None):
         say(f'Not sure these moments show "{ask["focus"]}". Check the clip.')
     if page:
         settings = {k: ask[k] for k in DEFAULTS if k != 'folder'}
-        settings.update({k: ' '.join(ask[k].lower().split()) for k in ('look', 'transition', 'effect', 'photo zoom', 'place on moments')}, sound=ask['sound'].rstrip('%'),
+        settings.update({k: ' '.join(ask[k].lower().split()) for k in ('look', 'transition', 'effect', 'photo zoom', 'place on moments', 'shape', 'upright fit')}, sound=ask['sound'].rstrip('%'), where=ask['where'],
                         **{'for': ' '.join(sorted(ask['for'].lower().replace(',', ' ').split(), reverse=True))})
         every_row, chosen = rows + stills, {id(p[3]) for p in picks}
         stars = [(n, i) for n, r in enumerate(every_row) for i, s in enumerate(r[2]) if id(s) in chosen]
@@ -1123,6 +1202,7 @@ def auto_clip(files, home, ask, say, page=None):
     name = re.sub(r'[^\w-]+', '-', ask['title'] or files[0].stem).strip('-').lower()[:60] or 'clip'
     plan = free_name(done / f'{time.strftime("%Y-%m-%d")}-{name}.txt')
     lines = [f'{k}: {ask[k]}' for k in DEFAULTS if k != 'folder']
+    lines += [f'where: {top} | {place}' for top, place in ask['where'] if any(covers(top, p[0].relative_to(home).as_posix()) for p in picks)]
 
     def written(f):                                     # so a name such as "#1.mp4" isn't taken for a note or a setting
         name = f.relative_to(home).as_posix()

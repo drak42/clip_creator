@@ -64,12 +64,15 @@ def load(path, box):
             raise Unreadable(f'{Path(path).name} is damaged, or not all of it is there.')
 
 
-def frame(path, out, size, zoom):
-    """Save the photo as a full video frame. Photos of another shape sit over a blurred copy of themselves."""
+def frame(path, out, size, zoom, side='whole'):
+    """Save the photo as a full video frame. Photos of another shape sit over a blurred copy of themselves,
+    unless side says which part to keep: left, middle or right. Then they fill the frame."""
     from PIL import Image, ImageEnhance, ImageFilter, ImageOps
     W, H = size
-    im = load(path, size)
-    if .93 < im.width / im.height / (W / H) < 1.08:
+    im = load(path, size if side == 'whole' else (2 * max(size),) * 2)
+    if side != 'whole':
+        full = ImageOps.fit(im, size, Image.LANCZOS, centering=({'left': 0, 'middle': .5, 'right': 1}[side], .5))
+    elif .93 < im.width / im.height / (W / H) < 1.08:
         full = ImageOps.fit(im, size, Image.LANCZOS)
     else:
         small = ImageOps.fit(im, (W // 8, H // 8), Image.BILINEAR).filter(ImageFilter.GaussianBlur(H / 8 / 22))
