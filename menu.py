@@ -16,6 +16,7 @@ CHANGES = {'cut': 'straight cut', 'fade': 'fade into each other', 'black': 'fade
 EFFECTS = {'none': 'no effect', 'zoom': 'slow zoom in', 'slow': 'slow motion', 'slow zoom': 'slow motion and zoom', 'fast': 'double speed'}
 DETAILS = {'none': 'No', 'auto': 'Yes, found automatically'}
 PHOTOS = {'some': 'Put a few between the video moments', 'all': 'Use as many as fit', 'none': 'No photos'}
+CORNER = {'off': 'No', 'on': 'Yes, in the top right corner'}
 ZOOM = {'on': 'Yes, a slow zoom in', 'off': 'No, keep them still'}
 TARGETS = {'youtube': 'YouTube', 'whatsapp': 'WhatsApp', 'youtube whatsapp': 'both'}
 
@@ -290,6 +291,7 @@ def settings(file):
         new[k] = pick(f'Show the {name} at the start?', {**DETAILS, 'own': 'Type my own'}, usual)
         if new[k] == 'own':
             new[k] = words(f'The {name}', now[k] if usual == 'own' else '') or 'none'
+    new['place on moments'] = pick('Show where each moment was filmed, while it plays?', CORNER, now['place on moments'].lower())
     own = now['music'].lower() not in (*clip.TUNES, 'none')
     music = pick('Music?', {**{k: f'{v} (made by clip_creator)' for k, v in clip.TUNES.items()}, 'file': 'A file of my own', 'none': 'No music'},
                  'file' if own else now['music'].lower())

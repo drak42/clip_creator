@@ -133,6 +133,7 @@ These go in a plan or in a watch folder's `clip.txt`, one to a line, such as `lo
 | `end` | any words | no end title |
 | `date` | `none`, `auto` for the date in the videos, or your own words | `none` |
 | `place` | `none`, `auto` for the nearest town to where they were filmed, or your own words | `none` |
+| `place on moments` | `on` to show the nearest town in the top right corner of each moment, or `off` | `off` |
 | `music` | `auto`, `calm`, `driving`, `none`, or the path to a file | `auto` |
 | `music start` | a time, such as `0:45`. For your own music only | the beginning |
 | `sound` | camera sound, 0 to 100 | 0 |
@@ -390,6 +391,12 @@ The intro can show when and where the videos and photos were taken, under the ti
 
 With `auto`, the details come from the videos and photos used in the clip. If they cover several days or towns, it shows them all, such as `30–31 December 2026`. If they don't have the details, type them instead, such as `place: Woodhill Forest`.
 
+To show where each moment was taken while it plays, in the top right corner, add:
+
+    place on moments: on
+
+It works with or without the intro. Videos and photos that don't say where they were taken show no place; give those a caption instead.
+
 | Filmed with | Date | Place |
 |---|---|---|
 | iPhone | yes | yes, if Location is allowed for the Camera app |
@@ -399,7 +406,7 @@ With `auto`, the details come from the videos and photos used in the clip. If th
 
 **Details can get lost on the way.** WhatsApp and other messaging apps usually remove them. On an iPhone, the photo picker has an **Options** button where Location can be turned off or on before sending. Sending the original file keeps the most.
 
-**Privacy.** Only the nearest town is shown, never the exact spot, and the exact spot isn't saved in the finished clip. It is looked up in a list on your own computer, so nothing is sent anywhere. Even a town can say more than somebody wants, so ask before showing where another person's video was filmed. Both are off until you turn them on.
+**Privacy.** Only the nearest town is shown, never the exact spot, and the exact spot isn't saved in the finished clip. It is looked up in a list on your own computer, so nothing is sent anywhere. Even a town can say more than somebody wants, so ask before showing where another person's video was filmed. They are all off until you turn them on.
 
 **If the date is a day out,** the camera's clock may be wrong, or the video was filmed in another time zone and doesn't say where.
 

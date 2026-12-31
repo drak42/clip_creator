@@ -106,6 +106,7 @@ Each moment is: video, start time, seconds in the finished clip, then an effect 
 | `sound` | how loud the camera's own sound is, 0 to 100. It starts at 0 because cameras pick up people talking |
 | `look` | `vivid`, `plain`, `film`, `warm`, `cool`, `vintage` or `black and white` |
 | `date`, `place` | `auto` shows when and where the videos were filmed at the start, if they say. Or type your own |
+| `place on moments` | `on` shows the nearest town in the top right corner of each moment, if the video or photo says |
 | `transition` | how one moment changes to the next: `cut`, `fade`, `black`, `white`, `wipe`, `slide`, `circle` or `mix` |
 | `effect` | for every moment without its own: `none`, `zoom`, `slow`, `fast` or `slow zoom` |
 | `photo zoom` | `on` moves in slowly on photos, `off` keeps them still |

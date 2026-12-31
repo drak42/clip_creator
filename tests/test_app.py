@@ -78,7 +78,7 @@ class Window(unittest.TestCase):
     def test_watch(self):
         w = self.d / 'Drop'
         self.a.home.set(str(w))
-        self.a.fill({'focus': 'rc cars', 'length': '30', 'moment': '5', 'clips': 'each', 'title': 'Trail | day: 1', 'music': 'driving', 'date': 'auto', 'place': 'Woodhill Forest',
+        self.a.fill({'focus': 'rc cars', 'length': '30', 'moment': '5', 'clips': 'each', 'title': 'Trail | day: 1', 'music': 'driving', 'date': 'auto', 'place': 'Woodhill Forest', 'place on moments': 'on',
                      'look': 'black and white', 'transition': 'mix', 'effect': 'slow zoom', 'photos': 'all', 'photo time': '2', 'photo zoom': 'off', 'for': 'whatsapp, youtube'})
         self.assertEqual(self.ran(lambda: self.a.watch('--once', '--redo')), ['watch', str(w), '--once', '--redo'])      # a clip each can't be checked
         self.a.set['clips'].set(app.CLIPS['one'])
@@ -96,7 +96,7 @@ class Window(unittest.TestCase):
         self.a.set['clips'].set(app.CLIPS['each'])
         self.assertEqual(self.ran(self.a.watch), ['watch', str(w)])
         got = clip.read_request(w / 'clip.txt')
-        want = {'focus': 'rc cars', 'length': 30, 'moment': 5, 'clips': 'each', 'title': 'Trail | day: 1', 'end': 'Thanks for watching', 'music': 'driving', 'date': 'auto', 'place': 'Woodhill Forest',
+        want = {'focus': 'rc cars', 'length': 30, 'moment': 5, 'clips': 'each', 'title': 'Trail | day: 1', 'end': 'Thanks for watching', 'music': 'driving', 'date': 'auto', 'place': 'Woodhill Forest', 'place on moments': 'on',
                 'look': 'black and white', 'transition': 'mix', 'effect': 'slow zoom', 'photos': 'all', 'photo time': 2, 'photo zoom': 'off', 'for': 'youtube whatsapp'}
         self.assertEqual({k: got[k] for k in want}, want)
         text = (w / 'clip.txt').read_text(encoding='utf-8')

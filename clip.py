@@ -17,7 +17,7 @@ import focus
 import photos
 import remember
 
-VERSION = '1.1.0'          # CHANGELOG.md says what changed
+VERSION = '1.2.0'          # CHANGELOG.md says what changed
 
 VIDEO = {'.mp4', '.mov', '.m4v', '.mkv', '.avi', '.mts', '.webm'}
 BUNDLED = ['/Applications/Shotcut.app/Contents/MacOS', r'C:\Program Files\Shotcut', '/opt/homebrew/bin', '/usr/local/bin']
@@ -39,7 +39,7 @@ LOOKS = {       # name: FFmpeg filters
 CHANGES = {'cut': '', 'fade': 'fade', 'black': 'fadeblack', 'white': 'fadewhite', 'wipe': 'wipeleft', 'slide': 'slideleft', 'circle': 'circleopen'}
 MIX = ['fade', 'slide', 'circle', 'wipe']                 # what "mix" goes through in turn
 EFFECTS = {'none', 'zoom', 'slow', 'fast', 'slow zoom'}   # for every moment that has none of its own
-DEFAULTS = {'folder': '.', 'title': '', 'subtitle': '', 'date': 'none', 'place': 'none', 'end': '', 'music': 'auto', 'music start': '0', 'sound': '0', 'look': 'vivid', 'transition': 'cut', 'effect': 'none', 'photo zoom': 'on', 'for': 'youtube'}
+DEFAULTS = {'folder': '.', 'title': '', 'subtitle': '', 'date': 'none', 'place': 'none', 'place on moments': 'off', 'end': '', 'music': 'auto', 'music start': '0', 'sound': '0', 'look': 'vivid', 'transition': 'cut', 'effect': 'none', 'photo zoom': 'on', 'for': 'youtube'}
 
 
 class Problem(Exception):
@@ -496,7 +496,7 @@ def check(s, base):
     s['for'] = s['for'].lower().replace(',', ' ').split()
     if not s['for'] or set(s['for']) - {'youtube', 'whatsapp'}:
         raise Problem('for must be youtube, whatsapp, or both')
-    for k, allowed in (('look', LOOKS), ('transition', [*CHANGES, 'mix']), ('effect', sorted(EFFECTS)), ('photo zoom', ('on', 'off'))):
+    for k, allowed in (('look', LOOKS), ('transition', [*CHANGES, 'mix']), ('effect', sorted(EFFECTS)), ('photo zoom', ('on', 'off')), ('place on moments', ('on', 'off'))):
         s[k] = ' '.join(s[k].lower().split()) or DEFAULTS[k]
         if s[k] not in allowed:
             raise Problem(f'{k} must be one of: {", ".join(allowed)}')
@@ -624,6 +624,24 @@ def card(path, big, small='', note='', middle=False, caption=False, plain=False)
     if note:
         d.text((x, y + 201), note, (255, 160, 100), font(tiny), 'lm')
     im.save(path)
+    return x + w + 50                                   # how far across it reaches
+
+
+def corner(path, text, reach=0):
+    """A small label at the top right. It goes lower if a caption reaches across to it."""
+    Image, ImageDraw, ImageFont, *_ = pillow()
+    name = next((f for f in FONTS if Path(f).is_file()), None)
+    font = lambda n: ImageFont.truetype(name, n) if name else ImageFont.load_default(n)
+    im = Image.new('RGBA', (1920, 1080))
+    d = ImageDraw.Draw(im)
+    size = 36
+    while size > 20 and d.textlength(text, font(size)) > 800:
+        size -= 2
+    x = 1800 - d.textlength(text, font(size))
+    y = 190 if reach > x - 50 else 70
+    d.rounded_rectangle((x - 30, y, 1830, y + 64), 16, (12, 18, 24, 205))
+    d.text((x, y + 32), text, (255, 255, 255), font(size), 'lm')
+    im.save(path)
 
 
 def tune(path, length, style='auto'):
@@ -697,10 +715,9 @@ def free_name(p):
     return q
 
 
-def intro(s, clips):
+def intro(s, found):
     """The date and place line for the start of the clip."""
     want = [k for k in ('date', 'place') if s[k].lower() == 'auto']
-    found = [when_where(p) for p in dict.fromkeys(c['path'] for c in clips)] if want else []
     for k in want:
         if not any(f[k] for f in found):
             print(f'No {k} was found in them, so none is shown. You can type one instead.', flush=True)
@@ -753,7 +770,13 @@ def make(a):
     over = 0 if s['transition'] == 'cut' or n < 2 else max(1, round(min(0.5, min(c['length'] for c in clips) / 3) * fps)) / fps
 
     cards = []
-    note = intro(s, clips)
+    each_place = s['place on moments'] == 'on'
+    found = {p: when_where(p) for p in dict.fromkeys(c['path'] for c in clips)} if each_place or 'auto' in (s['date'].lower(), s['place'].lower()) else {}
+    note = intro(s, list(found.values()))
+    spots = [filmed.places([found[c['path']]['place']]) if each_place and found[c['path']]['place'] else '' for c in clips]
+    if each_place:
+        lost = sum(not f['place'] for f in found.values())
+        print(f'Place on each moment: {len(found) - lost} of {count(len(found), "file")} say where they were taken.' + (' The rest show no place.' if lost else ''), flush=True)
     if s['title'] or note:
         cards.append((s['title'] or note, s['subtitle'] if s['title'] else '', {'note': note} if s['title'] else {'plain': True}, min(0.5, total / 4), min(3.5, total - 0.5)))
     if s['end']:
@@ -810,12 +833,14 @@ def make(a):
         else:
             g.append(''.join(f'[v{i}]' for i in range(first, end)) + f'concat=n={end - first}:v=1:a=0[cut]')
             last = 'cut'
-        k = end - first + early
+        k, reach = end - first + early, {}
         for j, (top, small, style, at, long) in enumerate(cards):
             if not starts[first] <= at * fps + .01 < starts[end]:
                 continue
             at -= starts[first] / fps
-            card(tmp / f'card{j}.png', top, small, **style)
+            across = card(tmp / f'card{j}.png', top, small, **style)
+            if style.get('caption'):
+                reach[round(at * fps) + starts[first]] = across
             soft = min(0.4, long / 4)
             args += ['-loop', '1', '-framerate', fps, '-t', f'{long:.3f}', '-i', tmp / f'card{j}.png']
             g.append(f'[{k}:v]scale={W}:{H},format=rgba,fade=t=in:d={soft:.3f}:alpha=1,'
@@ -823,6 +848,22 @@ def make(a):
                      f'setpts=PTS+{at:.3f}/TB[t{k}]')
             g.append(f'[{last}][t{k}]overlay=eof_action=pass[o{k}]')
             last, k = f'o{k}', k + 1
+        i = first
+        while i < end:                                      # moments in a row at the same place share one label, so it doesn't blink
+            j = i + 1
+            while j < end and spots[j] == spots[i]:
+                j += 1
+            if spots[i]:
+                corner(tmp / f'spot{i}.png', spots[i], max(reach.get(x, 0) for x in starts[i:j]))
+                long, at = (starts[j] - starts[i]) / fps, (starts[i] - starts[first]) / fps
+                soft = min(0.4, long / 4)
+                fades = '' if i and spots[i - 1] == spots[i] else f',fade=t=in:d={soft:.3f}:alpha=1'
+                fades += '' if j < n and spots[j] == spots[i] else f',fade=t=out:st={long - soft:.3f}:d={soft:.3f}:alpha=1'
+                args += ['-loop', '1', '-framerate', fps, '-t', f'{long:.6f}', '-i', tmp / f'spot{i}.png']
+                g.append(f'[{k}:v]scale={W}:{H},format=rgba{fades},setpts=PTS+{at:.6f}/TB[t{k}]')
+                g.append(f'[{last}][t{k}]overlay=eof_action=pass[o{k}]')
+                last, k = f'o{k}', k + 1
+            i = j
         frames = starts[end] - starts[first]
         ends = ('fade=t=in:d=0.5,' if first == 0 else '') + (f'fade=t=out:st={max(0, frames / fps - .8):.3f}:d=0.8,' if end == n else '')
         g.append(f'[{last}]{ends}fps={fps},tpad=stop_mode=clone:stop=4,format=yuv420p[pic]')
@@ -927,6 +968,9 @@ end: Thanks for watching
 # You can also type your own, or put none.
 date: none
 place: none
+
+# on = also show the nearest town in the top right corner of every moment, if the video or photo says where it was taken.
+place on moments: off
 
 # auto, calm, driving, none, or the path to a music file
 music: auto
@@ -1068,7 +1112,7 @@ def auto_clip(files, home, ask, say, page=None):
         say(f'Not sure these moments show "{ask["focus"]}". Check the clip.')
     if page:
         settings = {k: ask[k] for k in DEFAULTS if k != 'folder'}
-        settings.update({k: ' '.join(ask[k].lower().split()) for k in ('look', 'transition', 'effect', 'photo zoom')}, sound=ask['sound'].rstrip('%'),
+        settings.update({k: ' '.join(ask[k].lower().split()) for k in ('look', 'transition', 'effect', 'photo zoom', 'place on moments')}, sound=ask['sound'].rstrip('%'),
                         **{'for': ' '.join(sorted(ask['for'].lower().replace(',', ' ').split(), reverse=True))})
         every_row, chosen = rows + stills, {id(p[3]) for p in picks}
         stars = [(n, i) for n, r in enumerate(every_row) for i, s in enumerate(r[2]) if id(s) in chosen]

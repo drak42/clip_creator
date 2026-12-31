@@ -486,6 +486,29 @@ class Clip(unittest.TestCase):
         self.assertNotIn('175', tags)                               # the exact spot never goes in the finished clip
         self.assertNotIn('2026', tags)
 
+    def test_place_on_moments(self):
+        from PIL import ImageChops
+        d = self.d / 'spots'
+        d.mkdir()
+        for name, tags in (('here', ['-metadata', 'location=-38.2600+175.1000/']), ('nowhere', [])):
+            clip.run([clip.tool('ffmpeg'), '-v', 'error', '-i', self.d / 'tall.mp4', '-c', 'copy', *tags, d / f'{name}.mp4'])
+        drawn, made, real = [], {}, clip.corner
+        for on in ('on', 'off'):
+            (d / f'{on}.txt').write_text(f'place on moments: {on}\nmusic: none\nlook: plain\n\nhere.mp4 | 0 | 1\nhere.mp4 | 1 | 1 | | {"Long words " * 9}\n'
+                                         'nowhere.mp4 | 2 | 2\nhere.mp4 | 3 | 1\n', encoding='utf-8')
+            with mock.patch.object(clip, 'corner', lambda *a: drawn.append(a[1:]) or real(*a)):
+                made[on] = clip.make(argparse.Namespace(plan=str(d / f'{on}.txt'), out=None, draft=True))[0]
+        self.assertEqual([text for text, _ in drawn], ['Te Kuiti, New Zealand'] * 2)      # one label for the two in a row
+        self.assertGreater(drawn[0][1], 1400)                                             # it makes room for the long caption
+        self.assertEqual(drawn[1][1], 0)
+
+        def shows(t, box):
+            a, b = (self.picture(made[on], t).convert('L').crop(box) for on in ('on', 'off'))
+            return ImageChops.difference(a, b).getextrema()[1] > 100
+        self.assertEqual([shows(t, (700, 95, 915, 127)) for t in (.7, 1, 1.5, 3, 4.5)], [True, True, True, False, False])
+        self.assertEqual([shows(t, (700, 35, 915, 67)) for t in (3, 4.5)], [False, True])
+        self.assertRaises(clip.Problem, clip.read_plan, self.plan('place on moments: maybe\ntall.mp4 | 0 | 1'))
+
     def test_watch_focus(self):
         d = self.folder('w2', 'focus: horses , ,person', 'tall.mp4', 'with sound.mp4')
         log = lambda: (d / 'clips' / 'log.txt').read_text(encoding='utf-8')
@@ -586,7 +609,7 @@ class Clip(unittest.TestCase):
         self.assertEqual([data['videos'][v]['photo'] for v, *_ in data['picked']].count(True), 1)
         self.assertTrue(3 <= sum(long for *_, long in data['picked']) <= 5, data['picked'])
         self.assertTrue(all(start + long <= data['videos'][v]['seconds'] or data['videos'][v]['photo'] for v, _, start, long in data['picked']))
-        want = {'title': 'Hi', 'sound': '20', 'look': 'film', 'for': 'youtube whatsapp', 'photo zoom': 'on', 'music': 'auto'}
+        want = {'title': 'Hi', 'sound': '20', 'look': 'film', 'for': 'youtube whatsapp', 'photo zoom': 'on', 'place on moments': 'off', 'music': 'auto'}
         self.assertEqual({k: data['settings'][k] for k in want}, want)
         (d / 'clip.txt').write_text('clips: each', encoding='utf-8')
         self.assertRaises(SystemExit, clip.main, ['watch', str(d), '--check', '--redo', '--page', str(w)])

@@ -25,7 +25,7 @@ button{background:#2b343e;color:#fff;border:1px solid #46525f;border-radius:5px;
 <aside><h1>Your clip: <span id="total">0:00</span></h1><p id="hint">Nothing picked yet.</p><ol id="list"></ol>
 <button id="clear">Clear the clip</button><p></p>
 <p>Choose some wording or type your own. Leave a box empty for no words.</p><datalist id="captions"></datalist>
-<label>Title<input id="title"></label><label>Smaller line under it<input id="subtitle"></label><label>Date on the intro<select id="pickdate"></select><input id="date" value="none" placeholder="31 December 2026" hidden></label><label>Place on the intro<select id="pickplace"></select><input id="place" value="none" placeholder="Woodhill Forest" hidden></label><label>End title<input id="end" value="Thanks for watching"></label>
+<label>Title<input id="title"></label><label>Smaller line under it<input id="subtitle"></label><label>Date on the intro<select id="pickdate"></select><input id="date" value="none" placeholder="31 December 2026" hidden></label><label>Place on the intro<select id="pickplace"></select><input id="place" value="none" placeholder="Woodhill Forest" hidden></label><label>Place on each moment<select id="placeeach"><option value="off">Not shown</option><option value="on">Top right corner, if the file says where</option></select></label><label>End title<input id="end" value="Thanks for watching"></label>
 <label>Music<select id="pickmusic"></select></label>
 <label id="otherbox" hidden>Path to your music file<input id="music" value="auto" placeholder="/path/to/song.mp3"></label>
 <label id="startbox" hidden>Start the music at<input id="musicstart" value="0:00"></label>
@@ -97,13 +97,13 @@ const byHand=()=>{$('photoorder').value='own';$('mix').hidden=true};      // mov
 $('photoorder').onchange=()=>{$('mix').hidden=$('photoorder').value!=='mixed';mix();draw()};
 $('mix').onclick=()=>{mix();draw()};
 $('clear').onclick=()=>{picked.length=0;draw()};
-function plan(){const o=['folder: '+D.folder];for(const k of ['title','subtitle','date','place','end','music','sound','look','transition','effect','for'])o.push(k+': '+($(k).value.trim()||(k==='music'?'none':'')));if(!$('photobox').hidden)o.push('photo zoom: '+$('photozoom').value);if(!$('startbox').hidden)o.push('music start: '+$('musicstart').value.trim());o.push('');
+function plan(){const o=['folder: '+D.folder];for(const k of ['title','subtitle','date','place','end','music','sound','look','transition','effect','for'])o.push(k+': '+($(k).value.trim()||(k==='music'?'none':'')));if(!$('photobox').hidden)o.push('photo zoom: '+$('photozoom').value);o.push('place on moments: '+$('placeeach').value);if(!$('startbox').hidden)o.push('music start: '+$('musicstart').value.trim());o.push('');
  for(const s of picked){const at=Math.max(0,Math.min(s.start,s.max-s.len*speed(s))),l=[s.file,clock(Math.floor(at*10)/10),s.len],c=(s.cap||'').trim();if(s.fx||c)l.push(s.fx||'');if(c)l.push(c);o.push(l.join(' | '))};return o.join('\n')+'\n'}
 $('save').onclick=()=>{if($('pickmusic').value==='?'&&!$('music').value.trim()){$('hint').textContent='Type the path to your music file, or choose something else.';$('hint').scrollIntoView();return}
  if(!picked.length){$('hint').textContent='Pick at least one moment first.';return}
  const a=el('a',{href:URL.createObjectURL(new Blob([plan()],{type:'text/plain'})),download:'plan.txt'});a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)};
 // The watch folder can choose the moments and settings, for you to check here.
-const S=D.settings;if(S){for(const k of ['title','subtitle','end','sound','look','transition','effect','for'])$(k).value=S[k];$('look').onchange();$('photozoom').value=S['photo zoom'];
+const S=D.settings;if(S){for(const k of ['title','subtitle','end','sound','look','transition','effect','for'])$(k).value=S[k];$('look').onchange();$('photozoom').value=S['photo zoom'];$('placeeach').value=S['place on moments'];
  for(const k of ['date','place']){const own=!['none','auto'].includes(S[k].toLowerCase());$('pick'+k).value=own?'?':S[k].toLowerCase();$('pick'+k).onchange();if(own)$(k).value=S[k]}
  const m=S.music||'none',known=m==='none'||all.some(x=>x.path===m);$('pickmusic').value=known?m:'?';$('pickmusic').onchange();if(!known)$('music').value=m;if(!$('startbox').hidden)$('musicstart').value=S['music start']||'0:00';
  $('about').textContent='The moments chosen for you are already in your clip, and starred. Take off any you don’t want and add others, check the words, then press Save plan.';window.scrollTo(0,0)}

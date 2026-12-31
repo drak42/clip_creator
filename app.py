@@ -22,9 +22,10 @@ CHANGES = {k: v.capitalize() for k, v in menu.CHANGES.items()}
 EFFECTS = {k: v.capitalize() for k, v in menu.EFFECTS.items()}
 DETAILS = {'none': 'Not shown', 'auto': 'Found automatically'}
 PHOTOS = {'some': 'A few between the moments', 'all': 'As many as fit', 'none': 'No photos'}
+CORNER = {'off': 'Not shown', 'on': 'Top right corner'}
 ZOOM = {'on': 'Slow zoom in', 'off': 'Keep still'}
 TARGETS = {**menu.TARGETS, 'youtube whatsapp': 'Both'}
-START = {'focus': '', 'length': '60', 'moment': '4', 'clips': 'one', 'photos': 'some', 'photo time': '3', 'photo zoom': 'on', 'title': '', 'subtitle': '', 'date': 'none', 'place': 'none', 'end': 'Thanks for watching', 'music': 'auto',
+START = {'focus': '', 'length': '60', 'moment': '4', 'clips': 'one', 'photos': 'some', 'photo time': '3', 'photo zoom': 'on', 'title': '', 'subtitle': '', 'date': 'none', 'place': 'none', 'place on moments': 'off', 'end': 'Thanks for watching', 'music': 'auto',
          'music start': '0:00', 'sound': '0', 'look': 'vivid', 'transition': 'cut', 'effect': 'none', 'for': 'youtube'}
 
 
@@ -149,6 +150,7 @@ class App:
         s['end'], _ = self.entry(a, 6, 'End title')
         s['date'] = self.choice(a, 7, 'Date on intro', DETAILS, 'none', typed=True)
         s['place'] = self.choice(a, 8, 'Place on intro', DETAILS, 'none', typed=True)
+        s['place on moments'] = self.choice(a, 9, 'Place on each moment', CORNER, 'off')
         s['music'] = self.choice(b, 0, 'Music', MUSIC, 'auto')
         self.song, _ = self.entry(b, 1, 'My music file', '', self.song_file)
         s['music start'], _ = self.entry(b, 2, 'Start my music at', width=8)
@@ -159,7 +161,7 @@ class App:
         s['photos'] = self.choice(b, 7, 'Photos', PHOTOS, 'some')
         s['photo time'], _ = self.entry(b, 8, 'Each photo, seconds', width=8)
         s['photo zoom'] = self.choice(b, 9, 'Photo movement', ZOOM, 'on')
-        s['for'] = self.choice(a, 9, 'Make it for', TARGETS, 'youtube')
+        s['for'] = self.choice(a, 10, 'Make it for', TARGETS, 'youtube')
         self.fill(START)
         self.first = tk.BooleanVar(value=True)
         ttk.Checkbutton(f, text='Let me check the moments and words before a clip is built (not used by Start watching)', variable=self.first).grid(
@@ -412,7 +414,7 @@ class App:
     # ---- the watch folder
 
     def fill(self, values):
-        shown = {'date': DETAILS, 'place': DETAILS, 'clips': CLIPS, 'look': LOOKS, 'transition': CHANGES, 'effect': EFFECTS, 'photos': PHOTOS, 'photo zoom': ZOOM, 'for': TARGETS}
+        shown = {'date': DETAILS, 'place': DETAILS, 'place on moments': CORNER, 'clips': CLIPS, 'look': LOOKS, 'transition': CHANGES, 'effect': EFFECTS, 'photos': PHOTOS, 'photo zoom': ZOOM, 'for': TARGETS}
         for k, v in values.items():
             if k == 'music':
                 known = v.lower() in MUSIC and v.lower() != 'file'
@@ -445,7 +447,7 @@ class App:
         new.update(length=self.number(self.set['length'], 'Clip length', 1, 1800), sound=self.number(self.set['sound'], 'Camera sound', 0, 100))
         new['moment'] = self.number(self.set['moment'], 'Each moment', 1, float(new['length']))
         new['photo time'] = self.number(self.set['photo time'], 'Each photo', 1, 60)
-        for k, options in (('date', DETAILS), ('place', DETAILS), ('clips', CLIPS), ('music', MUSIC), ('look', LOOKS), ('transition', CHANGES), ('effect', EFFECTS), ('photos', PHOTOS), ('photo zoom', ZOOM), ('for', TARGETS)):
+        for k, options in (('date', DETAILS), ('place', DETAILS), ('place on moments', CORNER), ('clips', CLIPS), ('music', MUSIC), ('look', LOOKS), ('transition', CHANGES), ('effect', EFFECTS), ('photos', PHOTOS), ('photo zoom', ZOOM), ('for', TARGETS)):
             new[k] = key(options, k)
         if new['music'] == 'file':
             song = menu.tidy(self.song.get()) if self.song.get().strip() else None
