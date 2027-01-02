@@ -36,7 +36,7 @@ class App:
     def __init__(self, root):
         self.root, self.job, self.steps, self.lines, self.loaded = root, None, [], queue.Queue(), None
         self.over = self.stopping = self.from_page = False
-        self.pages, self.jobs_done, self.why, self.made, self.saved = serve.Pages(), 0, '', None, None
+        self.pages, self.jobs_done, self.why, self.fixed, self.made, self.saved = serve.Pages(), 0, '', [], None, None
         last = menu.recall()
         root.title(f'clip_creator {clip.VERSION}')
         root.minsize(720, 640)
@@ -64,10 +64,11 @@ class App:
         b.grid(row=0, column=2)
         self.buttons.append(b)
         ttk.Button(low, text='Guide', command=lambda: menu.show(menu.HERE / 'docs' / 'app.md')).grid(row=0, column=3, padx=(6, 0))
+        ttk.Button(low, text='☕ Buy me a coffee', command=lambda: webbrowser.open(clip.COFFEE)).grid(row=0, column=4, padx=(6, 0))
         self.log = tk.Text(low, height=9, wrap='word', state='disabled', relief='flat', padx=8, pady=6, bg='#14181d', fg='#dfe4ea')
-        self.log.grid(row=2, column=0, columnspan=4, sticky='nsew', pady=(6, 0))
+        self.log.grid(row=2, column=0, columnspan=5, sticky='nsew', pady=(6, 0))
         self.bar = ttk.Progressbar(low, maximum=100)
-        self.bar.grid(row=1, column=0, columnspan=4, sticky='ew', pady=(6, 0))
+        self.bar.grid(row=1, column=0, columnspan=5, sticky='ew', pady=(6, 0))
         root.after(100, self.poll)
 
     # ---- building the window
@@ -251,7 +252,7 @@ class App:
         self.steps = [('Setting up', s) for s in steps]
         if args:
             self.steps.append((name, [menu.PYTHON, menu.HERE / 'clip.py', *args]))
-        self.done, self.stopping, self.why = done, False, ''
+        self.done, self.stopping, self.why, self.fixed = done, False, '', []
         for b in self.buttons:
             b.configure(state='disabled')
         self.stop_button.configure(state='normal')
@@ -310,8 +311,10 @@ class App:
                     else:
                         self.finish(got == 0)
                     continue
+                if got.startswith('Fixed: '):
+                    self.fixed.append(got[7:].strip())
                 if got.startswith('Problem: ') or self.why:
-                    self.why = (self.why + got)[:1000]
+                    self.why = (self.why + got.replace('\r\n', '\n'))[:1000]
                 far = re.match(r'\s+(\d[\d,]*/\d[\d,]* .*?, )?(\d+)%(.*)', got)
                 if far and not self.stopping:
                     self.bar['value'] = int(far[2])
@@ -327,7 +330,7 @@ class App:
     def finish(self, worked):
         self.steps, self.over = [], False
         self.bar['value'] = 100 if worked and not self.stopping else 0
-        self.status.set('Stopped' if self.stopping else 'Done' if worked else 'That did not work. The reason is below.')
+        self.status.set('Stopped' if self.stopping else 'Done' + (f'. {clip.count(len(self.fixed), "thing")} had to change: see "Fixed" below' if self.fixed else '') if worked else 'That did not work. What to do is below.')
         for b in self.buttons:
             b.configure(state='normal')
         self.stop_button.configure(state='disabled')
@@ -336,8 +339,8 @@ class App:
         if self.from_page:
             self.from_page = False
             good = worked and not self.stopping
-            self.tell_page('done' if good else 'failed', files=[p.name for p in self.latest] if good else [],
-                           text='' if good else 'Stopped.' if self.stopping else self.why.removeprefix('Problem: ').strip() or 'That did not work. The app says why.')
+            self.tell_page('done' if good else 'failed', files=[p.name for p in self.latest] if good else [], fixed=self.fixed if good else [],
+                           text='' if good else 'Stopped.' if self.stopping else self.why.removeprefix('Problem: ').partition('\nDetails: ')[0].strip() or 'That did not work. The app says why.')
         self.list_plans()
 
     def stop(self):

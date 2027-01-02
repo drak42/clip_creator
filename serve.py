@@ -1,6 +1,8 @@
 """Shows the picking page in your browser, so its Build button can reach the app. Only this computer can open it."""
-import http.server, json, mimetypes, os, queue, re, secrets, socketserver, threading
+import hashlib, http.server, json, mimetypes, os, queue, re, secrets, socketserver, threading
 from pathlib import Path
+
+import clip
 
 PORT = 8757                 # the same each time if it is free, so the browser still has your stars and places
 SOUND = {'.mp3', '.m4a', '.aac', '.wav', '.flac', '.ogg', '.opus', '.aif', '.aiff', '.wma'}
@@ -19,6 +21,7 @@ class Pages:
     """asks is a queue of what the page wants: (what, details, answer). The app puts its answer in the last, a dictionary."""
     def __init__(self):
         self.asks, self.folders, self.status, self.server = queue.Queue(), {}, {}, None
+        self.one = threading.Lock()                 # so a lot of clicking doesn't make a lot of previews at once
 
     def url(self, folder):
         """The address of the page in this folder. The long random part keeps out other websites and programs."""
@@ -86,21 +89,49 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return
         folder, rest = got
         song = re.fullmatch(r'song/(\d+)', rest)
+        play = re.fullmatch(r'play/(\d{1,6})/(\d{1,6}(?:\.\d)?)/(\d{1,3}(?:\.\d)?)', rest)
         if rest == 'status':
             self.reply(self.pages.status)
         elif rest == 'pick.html' or re.fullmatch(r'(frames|tunes|looks)/[\w-]+\.(jpg|wav)', rest):
             self.file(folder / rest)
         elif song:
             self.file(self.song(folder, int(song[1])))
+        elif play:
+            self.file(self.play(folder, int(play[1]), float(play[2]), float(play[3])))
         else:
             self.send_error(404)
 
     @staticmethod
-    def song(folder, n):
+    def listed(folder):
+        """What the page in this folder shows."""
+        return json.loads(re.search(r'const D=(.*?),\$=i=>', (folder / 'pick.html').read_text(encoding='utf-8'))[1])
+
+    def play(self, folder, n, start, long):
+        """A small copy of part of video n in the page's own list, made the first time it is asked for."""
+        try:
+            d = self.listed(folder)
+            path = Path(d['folder']) / d['videos'][n]['file']
+            if path.suffix.lower() not in clip.VIDEO or not 0 < long <= 150 or start >= d['videos'][n]['seconds']:
+                return None
+            home, stat = folder / 'plays', path.stat()
+            out = home / (hashlib.sha1(f'{path}|{stat.st_size}|{stat.st_mtime_ns}|{start}|{long}'.encode('utf-8', 'surrogatepass')).hexdigest() + '.mp4')
+            with self.pages.one:
+                if not out.is_file():
+                    home.mkdir(exist_ok=True)
+                    for old in sorted(home.glob('*.mp4'), key=lambda p: p.stat().st_mtime)[:-40]:
+                        try:
+                            old.unlink()
+                        except OSError:             # it is being played
+                            pass
+                    clip.preview(path, start, long, out)
+            return out
+        except (OSError, ValueError, TypeError, LookupError, clip.Problem):
+            return None
+
+    def song(self, folder, n):
         """Song n in the page's own list, and nothing else on the computer."""
         try:
-            text = (folder / 'pick.html').read_text(encoding='utf-8')
-            path = Path(json.loads(re.search(r'const D=(.*?),\$=i=>', text)[1])['songs'][n]['path'])
+            path = Path(self.listed(folder)['songs'][n]['path'])
             return path if path.suffix.lower() in SOUND else None
         except (OSError, ValueError, TypeError, LookupError):
             return None

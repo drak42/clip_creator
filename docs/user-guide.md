@@ -106,6 +106,7 @@ The plan is the file the page saves, usually `plan.txt` in your Downloads folder
 |---|---|---|
 | `--draft` | off | makes a small, rough version quickly so you can check it. It ignores `for`, and its name ends in `-draft`, or `-draft-upright` for an upright clip |
 | `--out FOLDER` | next to the plan | where to save the clip |
+| `--processor` | off | builds without the graphics card. An NVIDIA card is used if there is one, as it is much quicker |
 
 Clips are named after the plan: `plan.txt` makes `plan-youtube.mp4`. If that name is taken, the next is `plan-youtube-2.mp4`. Nothing is overwritten.
 
@@ -287,6 +288,17 @@ Stars are your shortlist. The page starts with some on the pictures that look be
 
 Your stars are still there if you close the page and open it again in the same browser. A new scan starts afresh.
 
+### Play a moment
+
+When the app opened the page, press ▶ on a picture, or move to it with Tab and press P. It plays the moment, with five seconds before and after it to look around in.
+
+![Playing a moment](media/play.png)
+
+- **Start here** and **End here** set the start and end to what is showing now.
+- **Add to the clip** adds it. **Play the moment** plays it again.
+
+The first time, it takes a moment to make a small copy, because browsers can't play what every camera records. Your clip is still made from the original. Effects, looks and steadying don't show here: use **Quick draft** for those.
+
 ### Order
 
 Videos are shown in the order they were filmed, and **Add all starred to the clip** keeps that order. Moments you click go in the order you click them. Use the arrows to move one, or press **Put in the order filmed** to sort them all. Photos are still [mixed in](#photos), unless you choose to place them yourself.
@@ -386,6 +398,18 @@ They last up to half a second and don't change the length of the clip.
 A moment's own effect is used instead of the one for every moment. Use `none` to leave a moment alone. A 4 second moment with a replay takes 12 seconds.
 
 Transitions, zooms and vintage take longer to build. Use `--draft` to try them out.
+
+### Steady a shaky picture
+
+Tick **Steady a shaky picture** under a moment on the page, or add `steady` to its effect in a plan:
+
+    GOPR0012.MP4 | 2:15 | 5 | steady
+    GOPR0012.MP4 | 3:40 | 5 | slow steady
+
+- It moves in a little, to hide the edges as the picture shifts.
+- It takes longer to build, because the moment is looked through first.
+- It can't fix blur. If the camera is fixed to a car, it may fight the car's own movement, so check with a draft.
+- It is best with an FFmpeg that includes vid.stab, which the usual Windows and Linux ones do. Others use a simpler way.
 
 ## Sound and music
 
@@ -513,7 +537,7 @@ Use `.` for everything. A file's own place comes before its folder's, and what y
 - **Start** can be `95`, `1:35` or `1:02:03`.
 - **Seconds** is how long the moment lasts in the finished clip.
 - **For a photo,** put `0:00` as the start, as in `summit.jpg | 0:00 | 3`. Its effect can be `zoom` or `none`.
-- **Effect** is optional: `slow`, `fast`, `zoom`, `replay` or `none`. You can also give a speed from 0.25 to 8, such as `1.5`, and join them: `1.5 zoom`. In an [upright clip](#upright-clips), add `left`, `middle`, `right` or `whole`. A 4 second moment at `fast` uses 8 seconds of the video.
+- **Effect** is optional: `slow`, `fast`, `zoom`, `replay` or `none`. You can also give a speed from 0.25 to 8, such as `1.5`, and join them: `1.5 zoom`. Add `steady` to [steady a shaky picture](#steady-a-shaky-picture). In an [upright clip](#upright-clips), add `left`, `middle`, `right` or `whole`. A 4 second moment at `fast` uses 8 seconds of the video.
 - **Caption** is optional: words shown at the top left while that moment plays. Leave the effect empty if you only want a caption: `video.mp4 | 1:35 | 4 | | Nice line`.
 
 Lines that start with `#` are ignored. If `folder` or `music` isn't a full path, it is taken from where the plan is.
@@ -531,6 +555,14 @@ Lines that start with `#` are ignored. If `folder` or `music` isn't a full path,
 
 If you report a problem, say which version you have. It is in the app's title bar and at the top of the menu, or run `.venv/bin/python clip.py --version`.
 
+Most messages have a **What to do** line that says how to put it right.
+
+Small problems don't stop a clip from being built. Lines that start with `Fixed:` say what was changed, and the page lists them when the clip is ready:
+
+- A moment that runs past the end of its video starts a little earlier, or is made shorter.
+- A video or photo that is missing or damaged is left out, if there are others.
+- A photo is shown without effects that only work on videos.
+
 | Message or problem | What to do |
 |---|---|
 | `ffmpeg was not found` | Install FFmpeg, then open a new terminal. |
@@ -538,7 +570,6 @@ If you report a problem, say which version you have. It is in the app's title ba
 | `Focus and avoid need one more set-up step` | Run `.venv/bin/pip install -r requirements-focus.txt`. |
 | `Nothing that looks like … was found` | Try simpler words, or leave `focus` empty. If it says some was left out, try narrower words for `avoid`. |
 | `Pillow is missing` | Run the set-up lines in the README, and start the script with the Python in `.venv`. |
-| `runs past the end` | The moment is longer than what is left of the video. Start earlier or make it shorter. |
 | `Video not found`, `Photo not found` | Check `folder`. If it is on a network drive, check the drive is connected. |
 | Scanning is slow | Copy the videos to your computer first, use `--only`, or raise `--every`. Videos with few keyframes take longer. |
 | `… is a HEIC photo, which needs one more part` | Run `.venv/bin/pip install -r requirements.txt` again, or press **Set up** in the app. |
@@ -549,4 +580,5 @@ If you report a problem, say which version you have. It is in the app's title ba
 | The page has no **Build the clip** button | It only appears when the app opens the page. Press **Open the page again** in the app, or use **Save plan**. |
 | The page says the app is not answering | Open the app again and press **Open the page again**. |
 | The car is cut off in an upright clip | Choose the side to keep under that moment, or show it all. See [upright clips](#upright-clips). |
-| Building is slow | A full-quality clip can take several minutes, and a long one much more. The percentage shows how far it is. Check it with `--draft` first. |
+| Building is slow | A full-quality clip can take several minutes, and a long one much more. The percentage shows how far it is. Check it with `--draft` first. An NVIDIA graphics card makes it much quicker, and is used by itself. |
+| The picture breaks up or looks wrong after building with a graphics card | Update the card's driver, or build with [`--processor`](#make-build-a-clip). |

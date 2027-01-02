@@ -18,7 +18,8 @@ import focus
 import photos
 import remember
 
-VERSION = '1.4.0'          # CHANGELOG.md says what changed
+VERSION = '1.5.0'          # CHANGELOG.md says what changed
+COFFEE = 'https://buymeacoffee.com/drak42'               # the page has it too
 
 VIDEO = {'.mp4', '.mov', '.m4v', '.mkv', '.avi', '.mts', '.webm'}
 BUNDLED = ['/Applications/Shotcut.app/Contents/MacOS', r'C:\Program Files\Shotcut', '/opt/homebrew/bin', '/usr/local/bin']
@@ -46,7 +47,20 @@ SIDES = {'left', 'middle', 'right', 'whole'}               # which part of a mom
 
 
 class Problem(Exception):
-    """Something the person can put right; shown without a traceback."""
+    """Something the person can put right; shown without a traceback. fix says how, and details are for a bug report."""
+    def __init__(self, what, fix='', details=''):
+        super().__init__(str(what) + (f'\nWhat to do: {fix}' if fix else '') + (f'\nDetails: {details}' if details else ''))
+
+
+def way_out(said):
+    """What to do about something FFmpeg or the computer said."""
+    for words, fix in (('No space left|not enough space', 'The disk is full. Free some space, or choose another folder to save in, then try again.'),
+                       ('Permission denied|Access is denied', 'Choose another folder to save in, and close the file if it is open in another program.'),
+                       ('moov atom|Invalid data|partial file|corrupt', 'The video may be damaged, or not finished copying. Copy it from the camera again, or take its moments off the clip.'),
+                       ('No such file|Input/output error|network|not ready', 'Check the drive with your videos is connected and opens, then try again.')):
+        if re.search(words, said, re.I):
+            return fix
+    return 'Try again. If it keeps happening, take moments off until it works to find the one that causes it, and report it at https://github.com/drak42/clip_creator/issues'
 
 
 def tool(name):
@@ -56,7 +70,8 @@ def tool(name):
             if not found and (Path(d) / n).is_file():
                 found = str(Path(d) / n)
     if not found:
-        raise Problem(f'{name} was not found. Install FFmpeg or Shotcut (which includes it).')
+        raise Problem(f'{name} was not found. It does the video work.', {'nt': 'Open a terminal and run: winget install Gyan.FFmpeg', 'darwin': 'Open a terminal and run: brew install ffmpeg'}.get(
+            'nt' if os.name == 'nt' else sys.platform, 'Open a terminal and run: sudo apt install ffmpeg') + '   Then close this and open it again. Installing Shotcut works too.')
     return found
 
 
@@ -65,21 +80,21 @@ def pillow():
         from PIL import Image, ImageDraw, ImageFont, ImageFilter, ImageStat, ImageChops
         return Image, ImageDraw, ImageFont, ImageFilter, ImageStat, ImageChops
     except ImportError:
-        raise Problem('Pillow is missing. Run: python3 -m pip install -r requirements.txt')
+        raise Problem('Pillow is missing.', 'Press Set up in the app, or run: python3 -m pip install -r requirements.txt')
 
 
-def run(cmd):
-    r = subprocess.run([str(c) for c in cmd], stdin=subprocess.DEVNULL, capture_output=True, encoding='utf-8', errors='replace')
+def run(cmd, cwd=None):
+    r = subprocess.run([str(c) for c in cmd], stdin=subprocess.DEVNULL, capture_output=True, encoding='utf-8', errors='replace', cwd=cwd)
     if r.returncode:
-        raise Problem(f'{Path(str(cmd[0])).name} failed:\n' + r.stderr.strip()[-1500:])
+        raise Problem(f'{Path(str(cmd[0])).stem} could not finish.', way_out(r.stderr), r.stderr.strip()[-1500:])
     return r.stdout
 
 
-def run_telling(cmd, tell):
+def run_telling(cmd, tell, cwd=None):
     """Run FFmpeg, calling tell() with how many frames it has made so far."""
     with tempfile.TemporaryFile() as wrong:
         job = subprocess.Popen([str(cmd[0]), '-progress', 'pipe:1', '-nostats', *(str(c) for c in cmd[1:])], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                               stderr=wrong, encoding='utf-8', errors='replace')
+                               stderr=wrong, encoding='utf-8', errors='replace', cwd=cwd)
         try:
             for line in job.stdout:
                 if line.startswith('frame=') and line[6:].strip().isdigit():
@@ -93,7 +108,8 @@ def run_telling(cmd, tell):
             job.stdout.close()
         if job.returncode:
             wrong.seek(0)
-            raise Problem(f'{Path(str(cmd[0])).name} failed:\n' + wrong.read().decode('utf-8', 'replace').strip()[-1500:])
+            said = wrong.read().decode('utf-8', 'replace').strip()
+            raise Problem(f'{Path(str(cmd[0])).stem} could not finish.', way_out(said), said[-1500:])
 
 
 class Progress:
@@ -157,7 +173,7 @@ def probe(path):
                         '-of', 'json', path]))
     v = [s for s in d.get('streams', []) if s['codec_type'] == 'video']
     if not v or 'duration' not in d.get('format', {}):
-        raise Problem(f'No video found in {path}')
+        raise Problem(f'No video found in {path}', 'The file may be damaged, or hold only sound. Play it to check, and copy it from the camera again if it doesn\'t play.')
     n, _, m = v[0]['avg_frame_rate'].partition('/')
     fps = float(n) / float(m or 1) if float(m or 1) else 0
     turned = [x.get('rotation', 0) for x in v[0].get('side_data_list', [])] + [v[0].get('tags', {}).get('rotate', 0)]
@@ -175,6 +191,39 @@ def sdr():
         print('This FFmpeg can\'t convert HDR video, so colours from some phones may look dull.', flush=True)
         return ''
     return ',zscale=t=linear:npl=203,format=gbrpf32le,zscale=p=bt709,tonemap=mobius:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p'
+
+
+@lru_cache(1)
+def graphics():
+    """Whether an NVIDIA graphics card can help. Trying it is the only sure way: FFmpeg lists it on computers without one too."""
+    try:
+        run([tool('ffmpeg'), '-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=640x360:r=25:d=0.2', '-pix_fmt', 'yuv420p', '-c:v', 'h264_nvenc', '-f', 'null', '-'])
+        return True
+    except Problem:
+        return False
+
+
+@lru_cache(1)
+def steadier():
+    """The best way this FFmpeg has to steady a video. vid.stab looks through it first, so it does better, but not every FFmpeg has it."""
+    return 'vidstab' if re.search(r' vidstabtransform .*', run([tool('ffmpeg'), '-hide_banner', '-filters'])) else 'deshake'
+
+
+def preview(path, start, long, out):
+    """A small copy of part of a video that any browser can play, as many can't play what cameras record."""
+    part = out.with_name(f'{out.stem}.part.mp4')
+    colours = sdr() if probed(path)['hdr'] else ''
+    for card in (['-hwaccel', 'cuda'], []) if graphics() else ([],):
+        try:
+            run([tool('ffmpeg'), '-v', 'error', '-y', *card, '-ss', f'{start:.3f}', '-t', f'{long:.3f}', '-i', path, '-map', '0:v:0', '-map', '0:a:0?',
+                 '-vf', f"scale='min(854,iw)':-2{colours},fps=30,format=yuv420p", '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '26', '-g', '15',
+                 '-c:a', 'aac', '-b:a', '96k', '-ac', '2', '-map_metadata', '-1', '-movflags', '+faststart', part])
+            break
+        except Problem:
+            part.unlink(missing_ok=True)
+            if not card:
+                raise
+    part.replace(out)
 
 
 def backdrop(i, W, H):
@@ -545,7 +594,7 @@ def videos(folder, leave_out=lambda d: False, kinds=VIDEO):
 def scan(a):
     folder = Path(a.folder).expanduser().resolve()
     if not folder.is_dir():
-        raise Problem(f'Folder not found: {folder}')
+        raise Problem(f'Folder not found: {folder}', 'Check the name. If it is on a network or USB drive, check the drive is connected and opens.')
     pillow()
     mine = [Path(__file__).resolve().parent / 'music']
     if a.music:
@@ -556,7 +605,7 @@ def scan(a):
     if a.only:
         files = [p for p in files if any(o.lower() in p.name.lower() for o in a.only)]
     if not files:
-        raise Problem(f'No videos{" or photos" if a.photos == "yes" else ""} found in {folder}')
+        raise Problem(f'No videos{" or photos" if a.photos == "yes" else ""} found in {folder}', 'Empty the "Only names with" box (--only), or check the names.' if a.only else 'Check it is the right folder. It can use ' + ', '.join(sorted(x[1:].upper() for x in VIDEO)) + ' videos.')
     files, copies = remember.no_repeats(files)
     if copies:
         print(f'Left out {count(len(copies), "exact repeat")}: {few([p.name for p in copies])}')
@@ -628,10 +677,11 @@ def write_page(out, folder, rows, stars, focus_on, mine, picks=None, settings=No
             used.add(name)
             where[id(s)] = n, i
             some.append({'t': round(s['t'], 1), 'img': 'frames/' + name, 'score': s['score'], 'star': (n, i) in stars, **{k: s[k] for k in ('avoid', 'start', 'long') if k in s}})
-        data.append({'file': f.relative_to(folder).as_posix(), 'photo': still, 'seconds': round(long, 1), 'filmed': about['filmed'], 'place': about['place'], 'began': about['began'], 'shots': some})
+        data.append({'file': f.relative_to(folder).as_posix(), 'photo': still, 'seconds': math.floor(long * 10 + 1e-6) / 10, 'filmed': about['filmed'], 'place': about['place'], 'began': about['began'], 'shots': some})
     for p in (out / 'frames').iterdir():                # pictures for the page this one replaces
         if re.fullmatch(r'(\d{3,}|photo)_\d{5}\.jpg', p.name) and p.name not in used:
             p.unlink(missing_ok=True)
+    shutil.rmtree(out / 'plays', True)                  # moments that were played on it
     music = [{'name': label, 'path': key, 'url': f'tunes/{key}.wav'} for key, label in TUNES.items()]
     for key in TUNES:
         if not (out / 'tunes' / f'{key}.wav').is_file():
@@ -707,7 +757,7 @@ def check(s, base):
     if not s['music'] or s['music'][0] in TUNES:
         s['music start'] = 0
     elif s['music start'] >= song_length(s['music'][0]):
-        raise Problem('music start is after the end of the music.')
+        raise Problem('music start is after the end of the music.', f'Use a time before {clock(song_length(s["music"][0]))}, or 0:00 to start at the beginning.')
 
 
 def tracks(text, base):
@@ -726,7 +776,7 @@ def tracks(text, base):
     for p in dict.fromkeys(out):
         if p not in TUNES:
             if not p.is_file():
-                raise Problem(f'Music not found: {p}')
+                raise Problem(f'Music not found: {p}', 'Choose the song again on the page. If it is on a network or USB drive, check the drive is connected.')
             song_length(p)
     return out
 
@@ -735,7 +785,7 @@ def tracks(text, base):
 def song_length(path):
     d = json.loads(run([tool('ffprobe'), '-v', 'error', '-show_entries', 'format=duration:stream=codec_type', '-of', 'json', path]))
     if not any(x['codec_type'] == 'audio' for x in d.get('streams', [])):
-        raise Problem(f'There is no sound in {path}')
+        raise Problem(f'There is no sound in {path}', 'Choose another song.')
     return float(d.get('format', {}).get('duration', 1e9))
 
 
@@ -752,13 +802,14 @@ def effects(text):
     return out
 
 
-def finish(clips, everywhere, info, photo_zoom=True):
-    """Apply the effect meant for every moment, check there is enough video, and add the replays."""
-    out = []
+def finish(clips, everywhere, info, photo_zoom=True, notes=None):
+    """Apply the effect meant for every moment, fit each one in its video, and add the replays. What was changed is added to notes."""
+    out, notes = [], [] if notes is None else notes
     for c in clips:
         if info[c['path']].get('photo'):                    # there is nothing to speed up or play again
-            if c['speed'] != 1 or c['replay']:
-                raise Problem(f'{c["file"]} is a photo, so its effect can only be zoom or none.')
+            if c['speed'] != 1 or c['replay'] or c.get('steady'):
+                notes.append(f'{c["file"]} is a photo, so it is shown without slow, fast, replay or steady. They are only for videos.')
+                c = {**c, 'speed': 1.0, 'replay': False, 'steady': False, 'own': c['zoom']}
             out.append(c if c['own'] else {**c, 'zoom': photo_zoom})
             continue
         have = info[c['path']]['seconds']
@@ -767,18 +818,30 @@ def finish(clips, everywhere, info, photo_zoom=True):
             spare = c['length'] * c['speed']                # speeding up needs more video: start earlier, or don't speed up
             if c['speed'] > 1 and c['start'] + spare > have:
                 c = {**c, 'start': have - spare} if have >= spare else {**c, 'speed': 1.0}
-        if have - c['start'] < c['length'] * c['speed'] - 0.05:
-            raise Problem(f'{c["file"]} is too short: {c["length"]:g} seconds from {clock(c["start"])} runs past the end.')
+        need = c['length'] * c['speed']
+        over = need - (have - c['start'])                   # how far it runs past the end of the video
+        if over > .05 and have >= need:
+            if over > .25:                                  # less than that can't be seen, so it isn't worth saying
+                notes.append(f'{c["file"]} ends at {clock(have)}, so the moment at {clock(c["start"])} starts at {clock(have - need)} instead, to fit its {c["length"]:g} seconds in.')
+            c = {**c, 'start': have - need}
+        elif over > .05:
+            fits = math.floor(have / c['speed'] * 10 + 1e-6) / 10
+            if fits < .5:
+                notes.append(f'{c["file"]} is only {have:.1f} seconds long, which is too short to use, so it was left out.')
+                continue
+            notes.append(f'{c["file"]} is only {clock(have)} long, so its moment lasts {fits:g} seconds instead of {c["length"]:g}.')
+            c = {**c, 'start': 0, 'length': fits}
         out.append(c)
         if c['replay']:
             out.append({**c, 'length': c['length'] * c['speed'] * 2, 'speed': 0.5, 'caption': 'Replay'})
     return out
 
 
-def read_plan(path):
+def read_plan(path, notes=None):
+    """The settings and moments in a plan. With notes, moments whose file is gone are left out and noted there, if others are left."""
     path = Path(path).expanduser()
     if not path.is_file():
-        raise Problem(f'Plan not found: {path}')
+        raise Problem(f'Plan not found: {path}', 'Save it from the page again, or choose another.')
     s, clips, where = dict(DEFAULTS), [], []
     for n, line in enumerate(path.read_text(encoding='utf-8-sig').splitlines(), 1):
         line = line.strip()
@@ -794,28 +857,40 @@ def read_plan(path):
                 clip = {'file': p[0], 'start': seconds(p[1]), 'length': seconds(p[2]),
                         'caption': '|'.join(line.split('|')[4:]).strip()}
                 said = p[3].lower().split() if len(p) > 3 else []
-                side, rest = [w for w in said if w in SIDES], [w for w in said if w not in SIDES]
-                clip.update(effects(' '.join(rest)), own=bool(rest), side=side[0] if side else '')
+                side, rest = [w for w in said if w in SIDES], [w for w in said if w not in SIDES and w != 'steady']
+                clip.update(effects(' '.join(rest)), own=bool(rest), side=side[0] if side else '', steady='steady' in said)
                 if len(side) > 1 or not p[0] or clip['length'] < 0.5:
                     raise ValueError
             except (ValueError, IndexError):
                 raise Problem(f'Line {n} of the plan is not right: {line}\n'
-                              'It should look like: video.mp4 | 2:15 | 5   (then, if you like, | slow, fast, zoom or replay, and | a caption)')
+                              'It should look like: video.mp4 | 2:15 | 5   (then, if you like, | slow, fast, zoom, replay or steady, and | a caption)')
             clips.append(clip)
             continue
         if not colon or k.strip().lower() not in s:
-            raise Problem(f'Line {n} of the plan is not understood: {line}')
+            raise Problem(f'Line {n} of the plan is not understood: {line}', 'Put # in front of the line to leave it out, or check its spelling against "All the settings" in the user guide.')
         s[k.strip().lower()] = v.strip()
     if not clips:
-        raise Problem('The plan has no moments in it.')
+        raise Problem('The plan has no moments in it.', 'Pick at least one on the page, then save the plan or build it again.')
     check(s, path.parent)
     s['where'] = where
     base = (path.parent / Path(s['folder']).expanduser()).resolve()
+    if not base.is_dir():
+        raise Problem(f'The folder with your videos was not found: {base}', 'If it is on a network or USB drive, check the drive is connected and opens, then try again. If you moved the videos, look through them again, or change the folder line in the plan.')
     for c in clips:
         c['path'] = base / c['file']
-        if not c['path'].is_file():
-            raise Problem(f'{"Photo" if photos.is_photo(c["path"]) else "Video"} not found: {c["path"]}')
-    return s, clips
+    there = {p: p.is_file() for p in {c['path'] for c in clips}}
+    gone = [c for c in clips if not there[c['path']]]
+    if gone and (notes is None or len(gone) == len(clips)):
+        raise Problem(f'{"Photo" if photos.is_photo(gone[0]["path"]) else "Video"} not found: {gone[0]["path"]}', 'Put it back, or take its moments off the clip. If it was renamed or moved, look through the folder again.')
+    return s, without(clips, {c['path']: 'was not found' for c in gone}, notes) if gone else clips
+
+
+def without(clips, bad, notes):
+    """The moments that don't come from a bad file. bad is {path: what is wrong with it}."""
+    for p, why in bad.items():
+        lost = [c for c in clips if c['path'] == p]
+        notes.append(f'{lost[0]["file"]} {why}, so {"its moment was" if len(lost) == 1 else f"its {len(lost)} moments were"} left out.')
+    return [c for c in clips if c['path'] not in bad]
 
 
 # ---------------------------------------------------------------- titles and music
@@ -999,11 +1074,24 @@ def in_pieces(lengths, most=8, least=4):
 
 
 def make(a):
-    s, clips = read_plan(a.plan)
+    notes = []
+    s, clips = read_plan(a.plan, notes)
     files = {c['path'] for c in clips}
     print(f'Checking {len(files)} file{"s" * (len(files) > 1)}...', flush=True)
-    info = {p: probe(p) for p in files}
-    clips = finish(clips, s['effect'], info, s['photo zoom'] == 'on')
+    info, bad = {}, {}
+    for p in files:
+        try:
+            info[p] = probe(p)
+        except Problem as e:
+            bad[p] = 'could not be opened, as it may be damaged or not finished copying'
+            first = e
+    if bad and not info:
+        raise first
+    clips = finish(without(clips, bad, notes), s['effect'], info, s['photo zoom'] == 'on', notes)
+    for text in notes:
+        print(f'Fixed: {text}', flush=True)                 # the app and the page show these again at the end
+    if not clips:
+        raise Problem('None of the moments could be used.', 'The lines above say why. Pick others, then build it again.')
     fps = min(60, max(24, round(next((info[c['path']]['fps'] for c in clips if info[c['path']]['fps']), 30))))
     if a.draft:
         fps = min(fps, 25)
@@ -1023,12 +1111,14 @@ def make(a):
             print('This is over 3 minutes, so YouTube will not show it as a Short.', flush=True)
     rate = min(4000, int(15 * 8 * 1000 / total) - 140)      # aim to stay under 16 MB
     if 'whatsapp' in kinds and rate < 300:
-        raise Problem('This is too long for WhatsApp. Keep it under about 4 minutes.')
+        raise Problem(f'This clip is {clock(total)} long, which is too long for WhatsApp.', 'Take moments off until it is under about 4 minutes, or make it for YouTube only.')
     outdir = Path(a.out).expanduser() if a.out else Path(a.plan).expanduser().resolve().parent
     outdir.mkdir(parents=True, exist_ok=True)
     stem = Path(a.plan).stem
     # During a transition the last moment runs on a little, so moments still change on the beat and the length stays the same.
     over = 0 if s['transition'] == 'cut' or n < 2 else max(1, round(min(0.5, min(c['length'] for c in clips) / 3) * fps)) / fps
+
+    quick = not getattr(a, 'processor', False) and graphics()        # an NVIDIA graphics card does the slowest parts much faster
 
     cards = []
     each_place = s['place on moments'] == 'on'
@@ -1072,16 +1162,31 @@ def make(a):
                                  f'format=yuv420p,tpad=stop_mode=clone:stop_duration=1,trim=end_frame={round(long * fps)}')
         zoom = (f',scale={W * big}:{H * big},zoompan=z=\'1+0.15*min(1,on/{long * fps:.1f})\':x=\'iw/2-iw/zoom/2\':y=\'ih/2-ih/zoom/2\''
                 f':d=1:s={W}x{H}:fps={fps}' if c['zoom'] else '')
+        source = ['-threads', '2', *(['-hwaccel', 'cuda'] if quick else []), '-ss', f'{c["start"]:.3f}', '-t', f'{long * c["speed"]:.3f}', '-i', c['path']]
+
+        def steadied(size):
+            """Filters that take out the shake, for pictures already made this size."""
+            if not c.get('steady'):
+                return ''
+            if steadier() == 'deshake':
+                return ',format=yuv420p,deshake=rx=64:ry=64:edge=mirror'
+            name = f'steady{i}.trf'                         # FFmpeg runs in tmp, so the name needs no awkward characters
+            if not (tmp / name).is_file():
+                run([tool('ffmpeg'), '-v', 'error', *source, '-map', '0:v:0', '-vf', f'{size},format=yuv420p,vidstabdetect=shakiness=6:accuracy=15:result={name}', '-f', 'null', '-'], tmp)
+            return (f',format=yuv420p,vidstabtransform=input={name}:smoothing={max(5, round(info[c["path"]]["fps"] / 2))}'
+                    f':maxshift={min(W, H) // 7}:maxangle=0.15:optzoom=1:interpol=bicubic')
+
         def laid_out():
             colours = sdr() if info[c['path']]['hdr'] else ''
             if side != 'whole':                             # fill the screen, and lose what doesn't fit
                 across = {'left': '0', 'middle': '(iw-ow)/2', 'right': 'iw-ow'}[side]
-                return f'scale={W}:{H}:force_original_aspect_ratio=increase:force_divisible_by=2{colours},crop={W}:{H}:{across}:(ih-oh)/2'
+                size = f'scale={W}:{H}:force_original_aspect_ratio=increase:force_divisible_by=2'
+                return f'{size}{colours}{steadied(size)},crop={W}:{H}:{across}:(ih-oh)/2'
             same = .98 < info[c['path']]['ratio'] / (W / H) < 1.02
-            return (f'scale={W}:{H}:force_original_aspect_ratio=decrease{colours},'
+            size = f'scale={W}:{H}:force_original_aspect_ratio=decrease' + (':force_divisible_by=2' if c.get('steady') else '')
+            return (f'{size}{colours}{steadied(size)},'
                     + (f'pad={W}:{H}:(ow-iw)/2:(oh-ih)/2' if same else backdrop(k, W, H)))
-        return (['-threads', '2', '-ss', f'{c["start"]:.3f}', '-t', f'{long * c["speed"]:.3f}', '-i', c['path']],
-                f'[{k}:v:0]setpts=(PTS-STARTPTS)/{c["speed"]},{laid_out()},setsar=1,fps={fps}{zoom},{LOOKS[s["look"]]},format=yuv420p,'
+        return (source, f'[{k}:v:0]setpts=(PTS-STARTPTS)/{c["speed"]},{laid_out()},setsar=1,fps={fps}{zoom},{LOOKS[s["look"]]},format=yuv420p,'
                 f'tpad=stop_mode=clone:stop_duration=2,trim=end_frame={round(long * fps)}')
 
     def piece(number, first, end, tmp, tell):
@@ -1150,26 +1255,42 @@ def make(a):
         for i, kind in enumerate(kinds):
             if kind == 'whatsapp':
                 g.append(f'[p{i}]scale={"720:1280" if upright else "1280:720"}{f",framestep={step}" if step > 1 else ""}[q{i}]')
-                enc = ['-preset', 'fast', '-b:v', f'{rate}k', '-maxrate', f'{rate}k', '-bufsize', f'{rate}k']
+                enc = ['-c:v', 'libx264', '-preset', 'fast', '-b:v', f'{rate}k', '-maxrate', f'{rate}k', '-bufsize', f'{rate}k']
             else:
                 g.append(f'[p{i}]null[q{i}]')
-                enc = ['-preset', 'ultrafast', '-crf', '28'] if a.draft else ['-preset', 'fast', '-crf', '20', '-maxrate', '20M', '-bufsize', '40M']
-            outs += ['-map', f'[q{i}]', '-c:v', 'libx264', *enc, '-frames:v', frames // (step if kind == 'whatsapp' else 1), '-map_metadata', '-1', tmp / f'{kind}{number}.mp4']
+                enc = (['-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '28'] if a.draft else
+                       [*(['-c:v', 'h264_nvenc', '-preset', 'p5', '-tune', 'hq', '-rc', 'vbr', '-cq', '24', '-b:v', '0'] if quick else ['-c:v', 'libx264', '-preset', 'fast', '-crf', '20']),
+                        '-maxrate', '20M', '-bufsize', '40M'])
+            outs += ['-map', f'[q{i}]', *enc, '-frames:v', frames // (step if kind == 'whatsapp' else 1), '-map_metadata', '-1', tmp / f'{kind}{number}.mp4']
         if s['sound']:
             outs += ['-map', '[cam]', '-c:a', 'pcm_s16le', tmp / f'sound{number}.wav']
         most = frames // (step if kinds[0] == 'whatsapp' else 1)
-        run_telling([tool('ffmpeg'), '-v', 'error', '-y', *args, '-filter_complex', ';'.join(g), *outs], lambda done: tell(frames * min(1, done / most)))
+        run_telling([tool('ffmpeg'), '-v', 'error', '-y', *args, '-filter_complex', ';'.join(g), *outs], lambda done: tell(frames * min(1, done / most)), tmp)
 
     with tempfile.TemporaryDirectory(prefix='clip_creator_') as tmp:
         tmp = Path(tmp)
         runs = in_pieces([c['length'] for c in clips])
         print(f'Building {round(total, 1):g} seconds from {n} moment{"s" * (n > 1)}...', flush=True)
-        with Progress(starts[-1]) as far:
-            for number, (first, end) in enumerate(runs):
-                piece(number, first, end, tmp, lambda done: far(starts[first] + done))
-                for i in range(first, end - 1):             # the last one is wanted again by the next piece
-                    (tmp / f'photo{i}.png').unlink(missing_ok=True)
-                far(starts[end])
+        while True:
+            try:
+                with Progress(starts[-1]) as far:
+                    for number, (first, end) in enumerate(runs):
+                        piece(number, first, end, tmp, lambda done: far(starts[first] + done))
+                        for i in range(first, end - 1):     # the last one is wanted again by the next piece
+                            (tmp / f'photo{i}.png').unlink(missing_ok=True)
+                        far(starts[end])
+                break
+            except Problem as e:                            # such as a card with no room left. All pieces must be made the same way, so start again
+                if not quick:
+                    for c in clips[first:end]:              # say which one it was, if a video can't be read
+                        if not info[c['path']].get('photo') and not way_out(str(e)).startswith('The disk'):
+                            try:
+                                run([tool('ffmpeg'), '-v', 'error', '-xerror', '-ss', f'{c["start"]:.3f}', '-t', f'{c["length"] * c["speed"]:.3f}', '-i', c['path'], '-map', '0:v:0', '-f', 'null', '-'])
+                            except Problem:
+                                raise Problem(f'{c["file"]} could not be read at {clock(c["start"])}.', 'Take that moment off the clip, or copy the video from the camera again, then build it again.', str(e)) from None
+                    raise
+                quick = False
+                print('The graphics card could not do this, so the processor is building it instead.', flush=True)
 
         def joined(name, ending, lengths):
             """All the pieces, one after another."""
@@ -1212,7 +1333,7 @@ def make(a):
         for part, final in names:                       # only finished files reach your folder
             got = probe(part)['seconds']
             if abs(got - total) > 0.5:
-                raise Problem(f'The finished video is {got:.1f} seconds, not {total:.1f}. Nothing was saved.')
+                raise Problem(f'The finished video is {got:.1f} seconds, not {total:.1f}, so it was not saved.', way_out(''))
             shutil.move(part, final)
             made.append(final)
             print(f'Saved {final}  ({final.stat().st_size / 1e6:.1f} MB)')
@@ -1305,7 +1426,7 @@ def read_request(path):
             where.append(where_line(v, f'Line {n} of {path.name}'))
             continue
         if not colon or k not in s:
-            raise Problem(f'Line {n} of {path.name} is not understood: {line}')
+            raise Problem(f'Line {n} of {path.name} is not understood: {line}', 'Put # in front of the line to leave it out, or check its spelling.')
         s[k] = v.strip() or (s[k] if k in ('length', 'moment', 'longest moment', 'clips', 'photos', 'photo time', 'photo zoom', 'sound', 'look', 'transition', 'effect', 'for', 'music start', 'place on moments', 'shape', 'upright fit') else '')
     raw = dict(s)
     check(s, path.parent)
@@ -1468,7 +1589,7 @@ def auto_clip(files, home, ask, say, page=None):
         why = f'Nothing that looks like "{ask["focus"]}" was found.' if ask['focus'] else 'No clear moments were found.'
         if any(s.get('avoid') for r in rows + stills for s in r[2]):
             why += f' Some was left out because it looks like "{ask["avoid"]}".'
-        raise Problem(why)
+        raise Problem(why, 'Try simpler words, or leave focus and avoid empty.' if ask['focus'] or ask['avoid'] else 'Use brighter or livelier videos, or pick the moments yourself.')
     longer = sum(p[2] > moment for p in picks if not photos.is_photo(p[0]))
     if longer:
         print(f'Stayed with the action for longer in {count(longer, "moment")}', flush=True)
@@ -1551,7 +1672,7 @@ def watch(a):
                         say(f'Waiting: {told}')
                     ready = False
             if ready and a.check and ask['clips'] == 'each':
-                raise Problem('Moments can only be checked first with "clips: one".')
+                raise Problem('Moments can only be checked first when one clip is made from all the videos.', 'Set clips to one, or untick "Let me check the moments".')
             if ready:
                 pics, why = [p for p in new if photos.is_photo(p)], ''
                 if ask['clips'] == 'each':
@@ -1650,6 +1771,7 @@ def main(argv=None):
     q.add_argument('plan', help='the plan the page saved, such as plan.txt')
     q.add_argument('--out', metavar='FOLDER', help='folder for the finished clip (default: next to the plan)')
     q.add_argument('--draft', action='store_true', help='quick small version to check the cuts')
+    q.add_argument('--processor', action='store_true', help="build with the processor only, even if there is an NVIDIA graphics card")
     q.set_defaults(go=make)
     q = sub.add_parser('watch', help='make clips by itself from videos and photos put in a folder')
     q.add_argument('folder', help='the folder to put videos and photos in; it is made if it is not there')
@@ -1671,6 +1793,8 @@ def main(argv=None):
         a.go(a)
     except Problem as e:
         sys.exit(f'Problem: {e}')
+    except OSError as e:
+        sys.exit(f'Problem: {Problem(e, way_out(str(e)))}')
     except KeyboardInterrupt:
         print('\nStopped.')
 

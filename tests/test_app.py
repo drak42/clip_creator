@@ -96,9 +96,9 @@ class Window(unittest.TestCase):
         self.addCleanup(self.a.pages.close)
         self.assertIn('Build the clip first', self.ask('share', site='youtube')['problem'])
         fake = self.d / 'fake.py'                           # stands in for clip.py
-        fake.write_text('import sys, pathlib, time\np = pathlib.Path(sys.argv[2])\nprint("  50%")\n'
+        fake.write_text('import sys, pathlib, time\np = pathlib.Path(sys.argv[2])\nprint("  50%")\nprint("Fixed: a.mp4 was shortened.")\n'
                         'if "bad" in p.read_text():\n    end = time.time() + 20\n    while time.time() < end and not p.with_name("go").exists(): time.sleep(.02)\n'
-                        '    sys.exit("Problem: That is no good.")\n'
+                        '    sys.exit("Problem: That is no good.\\nWhat to do: Try this.\\nDetails: long and technical")\n'
                         'kind = "draft" if "--draft" in sys.argv else "youtube"\n(p.parent / f"{p.stem}-{kind}.mp4").write_text("x")\n')
         real = self.a.next
 
@@ -112,13 +112,15 @@ class Window(unittest.TestCase):
                 self.wait(lambda: not self.a.job and not self.a.from_page)
                 s = self.ask('status')
                 self.assertEqual((s['job'], s['state'], s['files']), (job, 'done', [name]))
+                self.assertEqual(s['fixed'], ['a.mp4 was shortened.'])
+                self.assertIn('1 thing had to change', self.a.status.get())
             self.assertEqual([p.name for p in (self.d / 'Downloads').glob('*.txt')], ['plan.txt'])      # one plan for both
             self.ask('build', plan=plan + '# bad', draft=False)
             self.assertIn('busy', self.ask('build', plan=plan, draft=False)['problem'])
             (self.d / 'Downloads' / 'go').touch()               # the job waits for this, so it is sure to be busy above
             self.wait(lambda: not self.a.job and not self.a.from_page)
         s = self.ask('status')
-        self.assertEqual((s['state'], s['text']), ('failed', 'That is no good.'))
+        self.assertEqual((s['state'], s['text']), ('failed', 'That is no good.\nWhat to do: Try this.'))
         with mock.patch.object(menu, 'reveal') as shown:
             said = self.ask('share', site='youtube')
         self.assertIn('plan-youtube.mp4', said['text'])
@@ -169,6 +171,16 @@ class Window(unittest.TestCase):
         self.assertEqual(clip.read_request(w / 'clip.txt')['music'], 'calm | driving')
         self.a.song.set('calm | gone.mp3')
         self.refused(self.a.save, 'Music not found')
+
+    def test_coffee(self):
+        found = []
+
+        def look(w):
+            found.extend([w] if isinstance(w, app.ttk.Button) and 'coffee' in str(w['text']) else [])
+            [look(x) for x in w.winfo_children()]
+        look(self.root)
+        found[0].invoke()
+        app.webbrowser.open.assert_called_once_with(clip.COFFEE)
 
     def test_offers_every_choice(self):
         self.assertEqual({*app.START}, {*clip.DEFAULTS, *clip.WATCH} - {'folder'})

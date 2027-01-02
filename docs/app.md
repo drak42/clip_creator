@@ -25,9 +25,11 @@ You need Python 3.10 or newer, and FFmpeg (see the [README](../README.md)). Some
 1. Choose the folder your videos and photos are in. Untick **Show photos as well** to leave photos out.
 2. If you like, say which videos to use, what to star, such as `rc cars`, and what to avoid, such as `walking behind a person`. **Stay with action** is how long a starred moment can carry on while the action does. 0 keeps them all at 4 seconds.
 3. Press **Look through the videos**. A page opens in your browser.
-4. Click the moments and photos you want. Click a star to add something to your shortlist, or take it off. Then set the words, places, music, effects and shape. Under each moment you can change when it starts.
+4. Click the moments and photos you want. Click a star to add something to your shortlist, or take it off. Then set the words, places, music, effects and shape. Press ▶ on a picture to [play it](user-guide.md#play-a-moment) first. Under each moment you can change when it starts, and steady a shaky picture.
 5. Press **Quick draft** on the page to check it, then **Build the clip**. Leave the app open while it works. Each one opens when it is ready, and is saved in Downloads, or where the second tab says.
 6. To share it, press **Put it on YouTube** or **Put it on Instagram**. See [sharing](#share-a-clip).
+
+![Playing a moment](media/play.png)
 
 **Or build it later.** Press **Save plan** on the page, then use the second tab, **2. Build a clip**:
 
@@ -71,11 +73,14 @@ The settings are kept in `clip.txt` in that folder, so each watch folder has its
 
 ## Good to know
 
-- **Progress** is shown at the bottom, along with the reason if something doesn't work.
+- **Progress** is shown at the bottom. If something doesn't work, the reason is there too, with what to do about it.
+- **Small problems are fixed for you.** If a moment runs past the end of its video, or a file is missing or damaged, the clip is still built. Lines that start with `Fixed:` say what changed, and the page lists them when the clip is ready.
+- **An NVIDIA graphics card** is used by itself if you have one. It makes building much quicker.
 - **The page is only for this computer.** Its address starts with `127.0.0.1`, which other computers can't reach. If you close the app, the page stops working: open the app again and press **Open the page again**.
 - **One job runs at a time.** Press **Stop** to end it.
 - **The bar shows how far it is,** with a rough guess of the time left above it. Watching a folder shows this only while it is working on something.
 - **Folders inside a watch folder** are looked in too.
 - **Closing the app** stops what it is doing. It asks first.
 - The [user guide](user-guide.md) explains every setting.
+- **Buy me a coffee** opens [buymeacoffee.com/drak42](https://buymeacoffee.com/drak42). The app is free, so this is only if you want to.
 - To change how long the watch folder waits for copying to finish, use `--wait` with the [watch command](user-guide.md#watch-make-clips-automatically).

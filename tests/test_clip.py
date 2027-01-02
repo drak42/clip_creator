@@ -40,8 +40,45 @@ class Clip(unittest.TestCase):
                      'look: odd\ntall.mp4 | 0 | 1', 'transition: odd\ntall.mp4 | 0 | 1', 'effect: replay\ntall.mp4 | 0 | 1', 'tall.mp4 | 0 | 1 | wobble'):
             with self.assertRaises(clip.Problem, msg=text):
                 clip.read_plan(self.plan(text))
-        with self.assertRaises(SystemExit):
-            clip.main(['make', self.plan('tall.mp4 | 4 | 3')])
+        with self.assertRaisesRegex(SystemExit, 'What to do: '):
+            clip.main(['make', self.plan('gone.mp4 | 0 | 1')])
+
+    def test_puts_small_things_right(self):
+        at = lambda text, seconds, everywhere='none': (lambda notes, c: ([(x['start'], x['length']) for x in clip.finish(c, everywhere, {c[0]['path']: {'seconds': seconds}}, notes=notes)], notes))([], clip.read_plan(self.plan(text))[1])
+        got, notes = at('tall.mp4 | 11.8 | 4', 15.75)                   # a real one: a twentieth of a second too long stopped a whole build
+        self.assertAlmostEqual(got[0][0], 11.75)
+        self.assertEqual((got[0][1], notes), (4, []))
+        got, notes = at('tall.mp4 | 4 | 3', 5)
+        self.assertEqual(got, [(2, 3)])
+        self.assertIn('starts at 0:02 instead', notes[0])
+        got, notes = at('tall.mp4 | 1 | 9', 5)
+        self.assertEqual(got, [(0, 5)])
+        self.assertIn('lasts 5 seconds instead of 9', notes[0])
+        self.assertEqual(at('tall.mp4 | 0 | 4 | fast', 5)[0], [(0, 2.5)])
+        got, notes = at('tall.mp4 | 0 | 2', .3)
+        self.assertEqual(got, [])
+        self.assertIn('left out', notes[0])
+
+        (self.d / 'half copied.mp4').write_bytes(b'not all here')
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said):
+            made = clip.make(argparse.Namespace(plan=self.plan('music: none\ngone.mp4 | 0 | 1\ngone.mp4 | 2 | 1\nhalf copied.mp4 | 0 | 1\ntall.mp4 | 4 | 2', 'mend.txt'), out=str(self.d / 'mend'), draft=True))[0]
+        self.assertAlmostEqual(clip.probe(made)['seconds'], 2, delta=.1)
+        fixed = [x for x in said.getvalue().splitlines() if x.startswith('Fixed: ')]
+        self.assertEqual(len(fixed), 3, fixed)
+        self.assertIn('gone.mp4 was not found, so its 2 moments were left out', fixed[0])
+        self.assertIn('half copied.mp4 could not be opened', fixed[1])
+
+    def test_says_what_to_do(self):
+        bad = lambda text: self.assertRaisesRegex(SystemExit, 'What to do: ', clip.main, ['make', self.plan('music: none\n' + text), '--draft'])
+        for text in ('half.mp4 | 0 | 1', 'folder: nowhere\na.mp4 | 0 | 1', 'nope: 1\ntall.mp4 | 0 | 1', 'title: x'):
+            (self.d / 'half.mp4').write_bytes(b'not all here')
+            bad(text)
+        for said, want in (('av_interleaved_write_frame(): No space left on device', 'disk is full'), ('moov atom not found', 'Copy it from the camera again'), ('who knows', 'report it')):
+            self.assertIn(want, clip.way_out(said))
+        self.assertRaisesRegex(SystemExit, 'What to do: ', clip.main, ['scan', str(self.d / 'nowhere')])
+        e = str(clip.Problem('a', 'b', 'c'))
+        self.assertEqual(e, 'a\nWhat to do: b\nDetails: c')
 
     def test_wording(self):
         s, c = clip.read_plan(self.plan('title: this | that\ntall.mp4 | 0 | 1 | | Up | over: 100%\ntall.mp4 | 0 | 1 | slow | Hi\ntall.mp4 | 0 | 1'))
@@ -156,6 +193,81 @@ class Clip(unittest.TestCase):
         # tall.mp4 has a darker, blurred copy each side; zooming in makes that narrower
         bar = lambda im: next(x for x in range(480) if max(im.getpixel((x, 270))) > 160)
         self.assertGreater(bar(self.picture(v, .6)), bar(self.picture(v, 1.9)) + 5)
+
+    def shaky(self):
+        """A detailed picture, filmed by a shaking camera."""
+        out = self.d / 'shaky.mp4'
+        if not out.is_file():
+            ff = [clip.tool('ffmpeg'), '-v', 'error', '-y']
+            clip.run([*ff, '-f', 'lavfi', '-i', 'mandelbrot=s=900x560:start_scale=0.3', '-frames:v', '1', self.d / 'still.png'])
+            clip.run([*ff, '-loop', '1', '-framerate', '25', '-t', '3', '-i', self.d / 'still.png', '-vf',
+                      "crop=640:360:x='130+14*sin(n*1.1)+6*sin(n*2.3)':y='100+10*sin(n*1.7)+5*cos(n*0.9)',format=yuv420p", '-c:v', 'libx264', '-crf', '16', out])
+        return out
+
+    def shake(self, video):
+        """How much the middle of the picture changes from one frame to the next."""
+        from PIL import ImageChops, ImageStat
+        frames = [self.picture(video, .8 + n / 25).convert('L').resize((480, 270)).crop((60, 40, 420, 230)) for n in range(8)]
+        return sum(ImageStat.Stat(ImageChops.difference(a, b)).mean[0] for a, b in zip(frames, frames[1:]))
+
+    def test_steady(self):
+        self.shaky()
+        out = self.d / "steady it's"                    # a name FFmpeg's filters would trip over
+        make = lambda name, line, **more: clip.make(argparse.Namespace(plan=self.plan(f'music: none\nlook: plain\n{more.pop("top", "")}{line}', f'{name}.txt'), out=str(out), draft=True))[0]
+        before = self.shake(make('asis', 'shaky.mp4 | 0 | 2.5'))
+        for way in {clip.steadier(), 'deshake'}:
+            with mock.patch.object(clip, 'steadier', lambda: way):
+                self.assertLess(self.shake(make('held', 'shaky.mp4 | 0 | 2.5 | steady')), before * .6, way)
+        both = make('mixed', 'shaky.mp4 | 0 | 1 | slow left steady\ntall.mp4 | 0 | 1 | steady\nshaky.mp4 | 0 | 1 | replay steady', top='shape: upright\ntransition: fade\n')
+        self.assertAlmostEqual(clip.probe(both)['seconds'], 5, delta=.1)
+        s, c = clip.read_plan(self.plan('effect: slow\nshaky.mp4 | 0 | 1 | steady\nshaky.mp4 | 0 | 1'))
+        self.assertEqual([(x['steady'], x['speed']) for x in clip.finish(c, s['effect'], {c[0]['path']: {'seconds': 3}})], [(True, .5), (False, .5)])
+        self.assertFalse(clip.finish([{**c[0], 'file': 'a.jpg'}], 'none', {c[0]['path']: {'photo': True}})[0]['steady'])
+
+    def test_graphics_card(self):
+        plan = self.plan('music: none\nfor: youtube whatsapp\nwith sound.mp4 | 0 | 2', 'card.txt')
+        real, used = clip.run_telling, []
+
+        def noted(cmd, *rest):
+            used.append('h264_nvenc' in cmd)
+            return real(cmd, *rest)
+        with mock.patch.object(clip, 'run_telling', noted):
+            for switches in ([], ['--processor']):
+                clip.main(['make', plan, '--out', str(self.d / 'card'), *switches])
+            self.assertEqual(used, [clip.graphics(), False])
+            used.clear()
+
+            def broken(cmd, *rest):                     # a card that gives up: the processor does it all again
+                if 'cuda' in cmd:
+                    raise clip.Problem('no room left')
+                return noted(cmd, *rest)
+            said = io.StringIO()
+            with mock.patch.object(clip, 'run_telling', broken), mock.patch.object(clip, 'graphics', lambda: True), contextlib.redirect_stdout(said):
+                clip.main(['make', plan, '--out', str(self.d / 'card')])
+            self.assertEqual(used, [False])
+            self.assertIn('processor is building it instead', said.getvalue())
+        self.assertEqual(len(list((self.d / 'card').glob('*.mp4'))), 6)
+        for p in (self.d / 'card').glob('*.mp4'):
+            self.assertAlmostEqual(clip.probe(p)['seconds'], 2, delta=.1)
+
+    def test_preview(self):
+        out = self.d / 'preview.mp4'
+        clip.preview(self.d / 'with sound.mp4', 2, 3, out)
+        got = clip.probe(out)
+        self.assertAlmostEqual(got['seconds'], 3, delta=.15)
+        self.assertTrue(got['audio'])
+        with mock.patch.object(clip, 'graphics', lambda: False):
+            clip.preview(self.d / 'tall.mp4', 0, 1, out)
+        self.assertFalse(clip.probe(out)['audio'])
+        (self.d / 'broken.mp4').write_text('not a video')
+        with self.assertRaises(clip.Problem):
+            clip.preview(self.d / 'broken.mp4', 0, 1, self.d / 'never.mp4')
+        self.assertEqual(list(self.d.glob('*.part.mp4')), [])
+
+    def test_coffee(self):
+        home = Path(clip.__file__).parent
+        for name in ('pick.html', 'README.md', 'docs/app.md'):
+            self.assertIn(clip.COFFEE, (home / name).read_text(encoding='utf-8'), name)
 
     def test_guide_covers_everything(self):
         guide = (Path(clip.__file__).parent / 'docs' / 'user-guide.md').read_text(encoding='utf-8')
@@ -289,8 +401,10 @@ class Clip(unittest.TestCase):
         self.assertEqual((d / 'p.png').read_bytes(), before)
         for bad in ('slow', 'replay', '1.5 zoom'):
             (d / 'bad.txt').write_text(f'p.png | 0 | 2 | {bad}', encoding='utf-8')
-            with self.assertRaisesRegex(clip.Problem, 'zoom or none'):
+            said = io.StringIO()
+            with contextlib.redirect_stdout(said):          # it is built without the effect, and says so
                 clip.make(argparse.Namespace(plan=str(d / 'bad.txt'), out=None, draft=True))
+            self.assertIn('Fixed: p.png is a photo', said.getvalue())
         self.assertRaisesRegex(clip.Problem, 'Photo not found', clip.read_plan, self.plan('gone.jpg | 0 | 1'))
         self.assertRaises(clip.Problem, clip.read_plan, self.plan('photo zoom: maybe\ntall.mp4 | 0 | 1'))
 

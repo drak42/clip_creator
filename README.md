@@ -51,7 +51,11 @@ This takes a picture every 6 seconds and builds a page, `work/pick.html`. Add `-
 
 **2. Pick the moments**
 
-Open the page and click the pictures you like. Set the order, how long each one lasts, the wording, music and effects, then press **Save plan**. You can also type where each video was taken, and choose a wide or upright clip. You can listen to the music before you choose it.
+Open the page and click the pictures you like. Set the order, how long each one lasts, the wording, music and effects, then press **Save plan**. You can also type where each video was taken, choose a wide or upright clip, and steady a shaky picture. You can listen to the music before you choose it.
+
+If the app opened the page, press ▶ on a picture to play that moment, and set exactly where it starts and ends:
+
+![Playing a moment before choosing it](docs/media/play.png)
 
 For the titles, choose ready-made wording or type your own. Each moment can also have its own caption, such as "Rollover!".
 
@@ -67,6 +71,8 @@ If you opened the page from the app, press **Quick draft** or **Build the clip**
     .venv/bin/python clip.py make ~/Downloads/plan.txt
 
 The first line makes a quick, small version to check the cuts. The second makes the real one. The clip is saved next to the plan, or in the folder you give with `--out`. It never overwrites an earlier clip.
+
+An NVIDIA graphics card is used if you have one, which makes building much quicker. Small problems, such as a moment that runs past the end of its video, are put right for you, and you are told what changed. If it can't go on, it says what to do.
 
 ## Or let it make clips by itself
 
@@ -101,7 +107,7 @@ The plan is plain text, so you can change it by hand:
     GP063885.MP4 | 5:39 | 5 | slow
     summit.jpg | 0:00 | 3
 
-Each moment is: video, start time, seconds in the finished clip, then an effect (`slow`, `fast`, `zoom`, `replay`, or a speed such as `1.5`) and a caption if you want them. For a caption without an effect, leave the effect empty, as in the first line. A photo's start time is always `0:00`, and its effect can be `zoom` or `none`. In an upright clip, add `left`, `middle`, `right` or `whole` to the effect to say which part of a wide picture to keep.
+Each moment is: video, start time, seconds in the finished clip, then an effect (`slow`, `fast`, `zoom`, `replay`, or a speed such as `1.5`) and a caption if you want them. For a caption without an effect, leave the effect empty, as in the first line. A photo's start time is always `0:00`, and its effect can be `zoom` or `none`. Add `steady` to the effect to take out camera shake. In an upright clip, add `left`, `middle`, `right` or `whole` to the effect to say which part of a wide picture to keep.
 
 | Setting | What it does |
 |---|---|

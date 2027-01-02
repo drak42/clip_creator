@@ -105,7 +105,7 @@ class Menu(unittest.TestCase):
         self.assertEqual([*menu.CHANGES], [*clip.CHANGES, 'mix'])
         self.assertEqual({*menu.EFFECTS}, clip.EFFECTS)
         source = Path(menu.__file__).read_text(encoding='utf-8')
-        for cmd, elsewhere in (('scan', set()), ('make', set()), ('watch', {'--focus', '--wait'})):    # clip.txt holds the focus
+        for cmd, elsewhere in (('scan', set()), ('make', {'--processor'}), ('watch', {'--focus', '--wait'})):    # only for putting things right; clip.txt holds the focus
             out = io.StringIO()
             with contextlib.redirect_stdout(out), self.assertRaises(SystemExit):
                 clip.main([cmd, '--help'])

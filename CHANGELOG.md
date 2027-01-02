@@ -2,6 +2,15 @@
 
 Fixes raise the last number, new features the middle one. The first number goes up if older plans or settings stop working.
 
+## 1.5.0 (3 January 2027)
+
+- **Play a moment before you choose it:** press ▶ on a picture. **Start here** and **End here** set exactly what goes in the clip. This works when the app opens the page.
+- **Building is much quicker with an NVIDIA graphics card,** most of all with 4K videos. It is used by itself if you have one. Other computers build as before.
+- **Steady a shaky picture:** tick it under a moment on the page, or add `steady` to its line in a plan.
+- **Small problems no longer stop a build.** A moment that runs past the end of its video is moved or shortened to fit. Files that are missing or damaged are left out. The app and the page list what changed.
+- **When it can't go on, it says what to do.** Every stop during a build now has a **What to do** line. Before, one moment a twentieth of a second too long could stop a whole clip.
+- **Buy me a coffee** links in the app and on the page.
+
 ## 1.4.0 (2 January 2027)
 
 - **Avoid:** say what you don't want, such as `walking behind a person`, and those parts aren't starred or used.

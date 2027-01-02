@@ -10,7 +10,7 @@ h1{font-size:21px;margin:0 0 4px}h2{font-size:15px;margin:24px 0 8px}p{margin:0 
 .pick{display:block;width:100%;height:100%;padding:0;border:0;border-radius:0;background:none}.shot img{width:100%;height:100%;object-fit:cover;display:block}.shot.photo{aspect-ratio:1}.shot.photo img{object-fit:contain}
 .star{position:absolute;right:0;top:0;width:40px;height:40px;padding:0;border:0;border-radius:0 0 0 10px;background:#0008;color:#fff;font-size:23px;line-height:40px}.star:hover{background:#000c}.star[aria-pressed=true]{color:#ffd34d}
 .bar{position:sticky;top:-20px;z-index:1;display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 -20px;padding:10px 20px;background:#14181d;border-bottom:1px solid #323b45}.bar label{display:flex;gap:6px;align-items:center;margin:0;font-size:15px;color:#e8ebef;cursor:pointer}.bar input{width:18px;height:18px;margin:0}
-.pick:focus-visible{outline-offset:-4px!important}button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #7cc4ff;outline-offset:1px}
+.pick:focus-visible{outline-offset:-4px!important}button:disabled{opacity:.45;cursor:default}button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #7cc4ff;outline-offset:1px}
 .shot span{position:absolute;left:4px;bottom:4px;max-width:calc(100% - 8px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;pointer-events:none;background:#000b;color:#fff;padding:1px 6px;border-radius:4px;font-size:12px}
 label{display:block;margin:0 0 10px;font-size:13px;color:#aab4bf}
 input,select{width:100%;padding:7px 8px;background:#12161a;color:#fff;border:1px solid #414c58;border-radius:5px;font:inherit}
@@ -18,6 +18,8 @@ ol{list-style:none;padding:0;margin:0 0 14px}li{display:grid;grid-template-colum
 li img{width:62px;border-radius:3px}li div{overflow-wrap:anywhere}li input{padding:5px}audio{width:100%;height:36px;margin-bottom:12px}[hidden]{display:none!important}li .fx{grid-column:2/-1;padding:5px}li .cap,li .spot{grid-column:2/-1;padding:5px}li>:last-child{margin-bottom:8px}progress{width:100%;height:10px;accent-color:#ff7020}#looks{width:100%;border-radius:5px;margin:-4px 0 12px;display:block}select.words{margin-bottom:4px;color:#aab4bf}
 button{background:#2b343e;color:#fff;border:1px solid #46525f;border-radius:5px;padding:6px 9px;font:inherit;cursor:pointer}
 .shot.avoid img{opacity:.35}li .when{grid-column:2/-1;display:flex;gap:6px;align-items:center;margin:0}li .when input{width:90px}#more{margin:0 0 10px}#more li{grid-template-columns:1fr auto auto auto}#more li>:last-child{margin-bottom:0}
+.see{position:absolute;left:0;top:0;height:40px;padding:0 11px;border:0;border-radius:0 0 10px 0;background:#0008;font-size:15px}.see:hover{background:#000c}li .when input[type=checkbox]{width:16px;height:16px;margin:0}
+#said{white-space:pre-line;overflow-wrap:anywhere}dialog{width:min(900px,94vw);background:#1c2229;color:inherit;border:1px solid #46525f;border-radius:10px;padding:16px}dialog::backdrop{background:#000a}dialog h2{margin:0 0 10px;overflow-wrap:anywhere}dialog video{width:100%;aspect-ratio:16/9;max-height:62vh;background:#000;border-radius:6px;display:block}dialog p{margin:10px 0}dialog .row{display:flex;flex-wrap:wrap;gap:8px}#pclose{margin-left:auto}#coffee a{color:#ffd34d}
 .go{background:#ff7020;border-color:#ff7020;color:#1b0d04;font-weight:650;width:100%;padding:10px;margin-bottom:8px}
 @media(max-width:800px){body{display:block;height:auto}aside{border:0}}
 </style></head><body>
@@ -43,7 +45,10 @@ button{background:#2b343e;color:#fff;border:1px solid #46525f;border-radius:5px;
 <label>Make it for<select id="for"><option>youtube</option><option>whatsapp</option><option>youtube whatsapp</option></select></label>
 <div id="web" hidden><button class="go" id="draft">Quick draft</button><button class="go" id="build">Build the clip</button><progress id="far" max="100" value="0" hidden></progress><p id="said" role="status"></p>
 <div id="share" hidden><button id="youtube">Put it on YouTube</button> <button id="instagram">Put it on Instagram</button><p></p></div></div>
-<button class="go" id="save">Save plan</button><p id="after">Then run <code>clip.py make</code> with the saved plan.</p></aside>
+<button class="go" id="save">Save plan</button><p id="after">Then run <code>clip.py make</code> with the saved plan.</p>
+<p id="coffee">clip_creator is free. If you like it, you can <a href="https://buymeacoffee.com/drak42" target="_blank" rel="noopener noreferrer">buy me a coffee</a> ☕</p></aside>
+<dialog id="player" aria-labelledby="pname"><h2 id="pname"></h2><video id="pvideo" controls playsinline></video><p id="ptime" role="status"></p>
+<div class="row"><button id="pagain">Play the moment</button><button id="pstart">Start here</button><button id="pend">End here</button><button id="padd"></button><button id="pclose">Close</button></div></dialog>
 <script>
 const D=/*DATA*/null,$=i=>document.getElementById(i),picked=[],tiles=new Map();
 const clock=s=>{s=Math.round(s*10)/10;const m=Math.floor(s/60),r=Math.round((s-60*m)*10)/10;return m+':'+(r%1?r.toFixed(1).padStart(4,'0'):String(r).padStart(2,'0'))};
@@ -54,6 +59,7 @@ function mix(){if($('photoorder').value!=='mixed')return;const v=picked.filter(s
  for(let i=n-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[p[i],p[j]]=[p[j],p[i]]}
  p.forEach((s,k)=>{const low=Math.floor(k*gaps/n),high=Math.max(low+1,Math.floor((k+1)*gaps/n));after[low+Math.floor(Math.random()*(high-low))].push(s)});
  picked.splice(0,picked.length,...v.flatMap((s,i)=>[s,...after[i]]))}
+const online=location.protocol==='http:';
 const shots=D.videos.flatMap(v=>v.shots),groups=[],where=s=>s.photo?s.file:s.file+' '+clock(s.start),KEY='stars '+D.made+' '+D.folder;
 const remember=()=>{try{localStorage.setItem(KEY,JSON.stringify(shots.map(s=>+s.star)))}catch(e){}};
 let before=null;
@@ -64,8 +70,8 @@ function showStars(){for(const [s,b] of tiles){const t=b.lastChild;t.textContent
 function star(s){const at=document.activeElement;s.star=!s.star;before=null;$('undo').hidden=true;remember();showStars();if($('only').checked&&!s.star&&at&&at.closest('.shot')){const next=[...document.querySelectorAll('.shot:not([hidden]) .star')].find(b=>at.compareDocumentPosition(b)&4);if(next)next.focus()}}
 function group(name,list){const g=el('div',{className:'grid'}),h=el('h2',{textContent:name});for(const [v,s] of list){
   s.v=v;s.file=v.file;s.photo=v.photo;s.len=v.photo?3:s.long||Math.min(4,v.seconds);s.start=v.photo?0:s.start??Math.max(0,Math.min(s.t-1,v.seconds-s.len));s.max=v.photo?60:v.seconds;
-  const what=v.photo?v.file:v.file+' at '+clock(s.t),b=el('div',{className:'shot'+(v.photo?' photo':'')+(s.avoid?' avoid':''),title:v.photo?v.file+(v.filmed?'  ·  '+v.filmed:''):'',onkeydown:e=>{if((e.key==='s'||e.key==='S')&&!e.ctrlKey&&!e.metaKey&&!e.altKey)star(s)}},
-   el('button',{className:'pick',type:'button',onclick:()=>toggle(s)},el('img',{src:s.img,loading:'lazy',alt:what})),el('span',{textContent:(v.photo?v.file.split('/').pop():clock(s.t)+(s.long>4?' · lasts '+s.long+' s':''))+(s.avoid?' · avoid':'')}),el('button',{className:'star',type:'button',ariaLabel:'Star '+what,onclick:()=>star(s)}));
+  const what=v.photo?v.file:v.file+' at '+clock(s.t),b=el('div',{className:'shot'+(v.photo?' photo':'')+(s.avoid?' avoid':''),title:v.photo?v.file+(v.filmed?'  ·  '+v.filmed:''):'',onkeydown:e=>{if(e.ctrlKey||e.metaKey||e.altKey)return;if(e.key==='s'||e.key==='S')star(s);if((e.key==='p'||e.key==='P')&&online&&!s.photo)play(s)}},
+   el('button',{className:'pick',type:'button',onclick:()=>toggle(s)},el('img',{src:s.img,loading:'lazy',alt:what})),el('span',{textContent:(v.photo?v.file.split('/').pop():clock(s.t)+(s.long>4?' · lasts '+s.long+' s':''))+(s.avoid?' · avoid':'')}),...(online&&!v.photo?[el('button',{className:'see',type:'button',title:'Play',textContent:'▶',ariaLabel:'Play '+what,onclick:()=>play(s)})]:[]),el('button',{className:'star',type:'button',ariaLabel:'Star '+what,onclick:()=>star(s)}));
   tiles.set(s,b);g.append(b)}groups.push([h,g]);$('videos').append(h,g);return h}
 for(const v of D.videos)if(!v.photo)group(v.file+' ('+clock(v.seconds)+')'+(v.filmed?'  ·  '+v.filmed:''),v.shots.map(s=>[v,s]));
 const stills=D.videos.filter(v=>v.photo);
@@ -121,10 +127,27 @@ function draw(){hintPlace();for(const [s,b] of tiles){b.classList.toggle('on',pi
   const move=d=>{const j=i+d;if(j<0||j>=picked.length)return;if(picked[i].photo||picked[j].photo)byHand();[picked[i],picked[j]]=[picked[j],picked[i]];draw()};
   const n=el('input',{type:'number',min:.5,step:.5,value:s.len,ariaLabel:'Seconds',onchange:e=>{s.len=Math.max(.5,Math.min(+e.target.value||4,s.max));s.start=Math.min(s.start,s.max-s.len);draw()}});
   return el('li',{},el('img',{src:s.img,alt:''}),el('div',{textContent:where(s)}),n,el('button',{textContent:'↑',ariaLabel:'Move up',onclick:()=>move(-1)}),el('button',{textContent:'↓',ariaLabel:'Move down',onclick:()=>move(1)}),el('button',{textContent:'×',ariaLabel:'Remove',onclick:()=>toggle(s)}),el('select',{className:'fx',ariaLabel:'Effect for '+where(s),onchange:e=>{s.fx=e.target.value;draw()}},...(s.photo?[['','Same as the other photos'],['zoom','Slow zoom in'],['none','Keep it still']]:[['','Same effect as the rest'],...FX,['replay','Then replay it in slow motion']]).map(([v,t])=>el('option',{value:v,textContent:t,selected:v===(s.fx||'')}))),el('input',{className:'cap',value:s.cap||'',placeholder:'Caption, if you want one',ariaLabel:'Caption for '+where(s),oninput:e=>{s.cap=e.target.value}}),el('input',{className:'spot',value:typed[s.file]||'',placeholder:spot(s.v)?'Place: '+spot(s.v):'Place, if you want to type it',ariaLabel:'Place for '+s.file,onchange:e=>setPlace(s.file,e.target.value)}),
-   ...(s.photo?[]:[el('label',{className:'when'},'Start at',el('input',{value:clock(s.start),ariaLabel:'Start of '+where(s),onchange:e=>{const t=secs(e.target.value);if(t>=0){s.start=Math.round(Math.max(0,Math.min(t,s.max-.5*speed(s)))*10)/10;s.len=Math.min(s.len,Math.floor((s.max-s.start)/speed(s)*10+1e-6)/10)}draw()}}),'to '+clock(s.start+s.len*speed(s)))]),
+   ...(s.photo?[]:[el('label',{className:'when'},'Start at',el('input',{value:clock(s.start),ariaLabel:'Start of '+where(s),onchange:e=>{const t=secs(e.target.value);if(t>=0){s.start=Math.round(Math.max(0,Math.min(t,s.max-.5*speed(s)))*10)/10;s.len=Math.min(s.len,Math.floor((s.max-s.start)/speed(s)*10+1e-6)/10)}draw()}}),'to '+clock(s.start+s.len*speed(s)),...(online?[el('button',{textContent:'▶ Play',ariaLabel:'Play '+where(s),onclick:()=>play(s)})]:[])),el('label',{className:'when'},el('input',{type:'checkbox',checked:!!s.steady,ariaLabel:'Steady '+where(s),onchange:e=>{s.steady=e.target.checked}}),'Steady a shaky picture')]),
    ...(upright()?[el('select',{className:'fx',ariaLabel:'Which part to keep of '+where(s),onchange:e=>{s.side=e.target.value}},...[['','Fit it like the rest'],['left','Keep the left side'],['middle','Keep the middle'],['right','Keep the right side'],['whole','Show it all, over a blurred copy']].map(([v,t])=>el('option',{value:v,textContent:t,selected:v===(s.side||'')})))]:[]))}));
  for(const c of document.querySelectorAll('.cap'))c.setAttribute('list','captions');
  $('total').textContent=clock(picked.reduce((a,s)=>a+s.len*(s.fx==='replay'?3:1),0));$('hint').textContent=picked.length?picked.length+' moments. The number is how many seconds each one lasts.':'Nothing picked yet.'}
+// Playing a moment. The app makes a small copy with a few seconds either side, as browsers can't play what every camera records.
+const pv=$('pvideo');let now=null,from=0,stopAt=null;
+const ends=s=>s.start+s.len*speed(s);
+function times(t){const s=now;$('ptime').textContent=(t?t+' ':'')+'The moment is '+clock(s.start)+' to '+clock(ends(s))+(speed(s)!==1||s.fx==='replay'||s.steady?'. Effects show when you build it':'')+'.';$('padd').textContent=picked.includes(s)?'Take it off the clip':'Add to the clip'}
+const loaded=on=>{$('pagain').disabled=$('pstart').disabled=$('pend').disabled=!on};
+function again(){pv.currentTime=Math.max(0,now.start-from);stopAt=ends(now)-from;pv.play().catch(()=>{})}
+function play(s){now=s;$('play').pause();from=Math.round(Math.max(0,s.start-5)*10)/10;const long=Math.round(Math.min(150,Math.max(.5,Math.min(s.max,ends(s)+5)-from))*10)/10;
+ $('pname').textContent=s.file;times('Getting it ready…');loaded(false);pv.src='play/'+D.videos.indexOf(s.v)+'/'+from.toFixed(1)+'/'+long.toFixed(1);if(!$('player').open)$('player').showModal()}
+pv.onloadedmetadata=()=>{loaded(true);times();again()};
+pv.onerror=()=>{if(now)times('This could not be played. Check the app is open and the video is still there.')};
+pv.ontimeupdate=()=>{if(stopAt!==null&&pv.currentTime>=stopAt){stopAt=null;pv.pause()}};      // stops once at the end, then lets you carry on
+$('pagain').onclick=again;
+$('pstart').onclick=()=>{const s=now,end=ends(s),t=Math.round(Math.min(from+pv.currentTime,s.max-.5*speed(s))*10)/10;s.start=Math.max(0,t);const left=(end-s.start)/speed(s);s.len=Math.round((left>=.5?left:Math.min(s.len,(s.max-s.start)/speed(s)))*10)/10;stopAt=null;draw();times('Start moved.')};
+$('pend').onclick=()=>{const s=now,long=Math.round((from+pv.currentTime-s.start)/speed(s)*10)/10;stopAt=null;if(long<.5){times('The end has to be at least half a second after the start.');return}s.len=long;draw();times('End moved.')};
+$('padd').onclick=()=>{toggle(now);times()};
+$('pclose').onclick=()=>$('player').close();
+$('player').onclose=()=>{now=stopAt=null;pv.pause();pv.removeAttribute('src');pv.load()};
 // The order things were filmed. Files that don't say when come last, as they are on the page.
 const began=s=>s.v.began==null?[1,shots.indexOf(s)]:[0,s.v.began+s.start],byTime=(a,b)=>{const x=began(a),y=began(b);return x[0]-y[0]||x[1]-y[1]};
 $('stars').onclick=()=>{picked.push(...shots.filter(s=>s.star&&!picked.includes(s)).sort(byTime));mix();draw()};
@@ -134,7 +157,7 @@ $('photoorder').onchange=()=>{$('mix').hidden=$('photoorder').value!=='mixed';mi
 $('mix').onclick=()=>{mix();draw()};
 $('clear').onclick=()=>{picked.length=0;draw()};
 function plan(){const o=['folder: '+D.folder];for(const k of ['title','subtitle','date','place','end','music','sound','look','transition','effect','shape','for'])o.push(k+': '+(k==='music'?[$(k).value.trim()||'none',...($(k).value.trim()==='none'?[]:more)].join(' | '):$(k).value.trim()));if(!$('photobox').hidden)o.push('photo zoom: '+$('photozoom').value);o.push('place on moments: '+$('placeeach').value);if(upright())o.push('upright fit: '+$('fit').value);for(const [k,v] of Object.entries(typed))if(picked.some(s=>covers(k,s.file)))o.push('where: '+k+' | '+v);if(!$('startbox').hidden)o.push('music start: '+$('musicstart').value.trim());o.push('');
- for(const s of picked){const at=Math.max(0,Math.min(s.start,s.max-s.len*speed(s))),l=[(/^#|:/.test(s.file)?'./':'')+s.file,clock(Math.floor(at*10)/10),s.len],c=(s.cap||'').trim(),fx=[s.fx,upright()&&s.side].filter(Boolean).join(' ');if(fx||c)l.push(fx);if(c)l.push(c);o.push(l.join(' | '))};return o.join('\n')+'\n'}
+ for(const s of picked){const at=Math.max(0,Math.min(s.start,s.max-s.len*speed(s))),l=[(/^#|:/.test(s.file)?'./':'')+s.file,clock(Math.floor(at*10)/10),s.len],c=(s.cap||'').trim(),fx=[s.fx,upright()&&s.side,s.steady&&'steady'].filter(Boolean).join(' ');if(fx||c)l.push(fx);if(c)l.push(c);o.push(l.join(' | '))};return o.join('\n')+'\n'}
 function ready(){if($('pickmusic').value==='?'&&!$('music').value.trim()){$('hint').textContent='Type the path to your music file, or choose something else.';$('hint').scrollIntoView();return false}
  if(!picked.length){$('hint').textContent='Pick at least one moment first.';$('hint').scrollIntoView();return false}return true}
 $('save').onclick=()=>{if(!ready())return;const a=el('a',{href:URL.createObjectURL(new Blob([plan()],{type:'text/plain'})),download:'plan.txt'});a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)};
@@ -147,8 +170,8 @@ if(location.protocol==='http:'){$('web').hidden=false;$('save').classList.remove
    try{s=await (await fetch('status')).json();missed=0}catch(e){if(++missed>4){say(gone);break}continue}
    if(s.job!==job){say('The app has moved on to another clip.');break}
    if(s.state==='running'){say(s.text);$('far').value=s.percent;continue}
-   if(s.state==='done'){say((draft?'The draft is ready: ':'Your clip is ready: ')+s.files.join(', ')+'. It is opening now.'+(draft?' If you like it, press Build the clip.':''));$('share').hidden=draft}
-   else say('That did not work. '+s.text);break}
+   if(s.state==='done'){say((draft?'The draft is ready: ':'Your clip is ready: ')+s.files.join(', ')+'. It is opening now.'+(draft?' If you like it, press Build the clip.':'')+((s.fixed||[]).length?'\n\nThese were changed so it could be built:\n'+s.fixed.map(t=>'• '+t).join('\n'):''));$('share').hidden=draft}
+   else say('That did not work.\n'+s.text);break}
   busy(false)}
  const go=draft=>async()=>{if(!ready())return;busy(true);$('share').hidden=true;$('far').value=0;say('Starting…');
   try{const r=await post('build',{plan:plan(),draft});if(r.problem){say(r.problem);busy(false)}else follow(r.job,draft)}catch(e){say(gone);busy(false)}};
