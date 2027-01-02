@@ -24,6 +24,7 @@ class Window(unittest.TestCase):
         self.root = tk.Tk()
         self.addCleanup(self.root.destroy)
         self.a = app.App(self.root)
+        self.addCleanup(lambda: self.root.after_cancel(self.a.tick))       # before the window goes
         self.root.update()
 
     def ran(self, press):

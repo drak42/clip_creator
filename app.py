@@ -69,7 +69,7 @@ class App:
         self.log.grid(row=2, column=0, columnspan=5, sticky='nsew', pady=(6, 0))
         self.bar = ttk.Progressbar(low, maximum=100)
         self.bar.grid(row=1, column=0, columnspan=5, sticky='ew', pady=(6, 0))
-        root.after(100, self.poll)
+        self.tick = root.after(100, self.poll)
 
     # ---- building the window
 
@@ -325,7 +325,7 @@ class App:
             pass
         if self.from_page:
             self.tell_page('running')
-        self.root.after(100, self.poll)
+        self.tick = self.root.after(100, self.poll)
 
     def finish(self, worked):
         self.steps, self.over = [], False
@@ -377,6 +377,7 @@ class App:
                 except subprocess.TimeoutExpired:
                     job.kill() if os.name == 'nt' else self.end(job)
         self.pages.close()
+        self.root.after_cancel(self.tick)           # a timer left waiting can crash Tk on a Mac
         self.root.destroy()
 
     # ---- the jobs
