@@ -1,5 +1,5 @@
 """Run with: python3 tests/test_app.py   (it needs a screen; on Linux without one, use xvfb-run)"""
-import contextlib, io, json, os, sys, tempfile, threading, time, unittest, urllib.request
+import contextlib, gc, io, json, os, sys, tempfile, threading, time, unittest, urllib.request
 from pathlib import Path
 from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -8,7 +8,13 @@ import app, clip, menu
 
 
 class Window(unittest.TestCase):
+    def gone(self):
+        """Clear the closed window away here. Left to Python, one of the app's other threads may do it, and Tk on a Mac then crashes."""
+        self.__dict__.pop('a', None), self.__dict__.pop('root', None)
+        gc.collect()
+
     def setUp(self):
+        self.addCleanup(self.gone)                          # added first, so it is done last
         t = tempfile.TemporaryDirectory()
         self.addCleanup(t.cleanup)
         self.d = Path(t.name).resolve()
