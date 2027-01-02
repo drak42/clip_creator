@@ -28,7 +28,7 @@ SHAPES = {'wide': 'Wide', 'upright': 'Upright, for Shorts and Reels'}
 FITS = {'fill': 'Fill the screen', 'whole': 'Show it all, over a blur'}
 SITES = {'youtube': ('YouTube', 'https://www.youtube.com/upload'), 'instagram': ('Instagram', 'https://www.instagram.com/')}
 TARGETS = {**menu.TARGETS, 'youtube whatsapp': 'Both'}
-START = {'focus': '', 'length': '60', 'moment': '4', 'clips': 'one', 'photos': 'some', 'photo time': '3', 'photo zoom': 'on', 'title': '', 'subtitle': '', 'date': 'none', 'place': 'none', 'place on moments': 'off', 'end': 'Thanks for watching', 'music': 'auto',
+START = {'focus': '', 'avoid': '', 'length': '60', 'moment': '4', 'longest moment': '15', 'clips': 'one', 'photos': 'some', 'photo time': '3', 'photo zoom': 'on', 'title': '', 'subtitle': '', 'date': 'none', 'place': 'none', 'place on moments': 'off', 'end': 'Thanks for watching', 'music': 'auto',
          'music start': '0:00', 'sound': '0', 'look': 'vivid', 'transition': 'cut', 'effect': 'none', 'shape': 'wide', 'upright fit': 'fill', 'for': 'youtube'}
 
 
@@ -108,15 +108,17 @@ class App:
         self.videos, _ = self.entry(f, 1, 'Folder of videos', last.get('videos', ''), self.folder)
         self.only, _ = self.entry(f, 2, 'Only names with')
         self.star, _ = self.entry(f, 3, 'Star moments showing')
-        ttk.Label(f, text='You can leave these two empty. Examples: 3885 3886, and rc cars or horses, person').grid(row=4, column=1, columnspan=2, sticky='w')
-        self.every, _ = self.entry(f, 5, 'Seconds between pictures', '6', width=8)
-        self.suggest, _ = self.entry(f, 6, 'Moments to star', '20', width=8)
-        self.jobs, _ = self.entry(f, 7, 'Pictures at once', '4', width=8)
+        self.shun, _ = self.entry(f, 4, 'Avoid')
+        ttk.Label(f, text='You can leave these three empty. Examples: 3885 3886, then rc cars, then walking behind a person').grid(row=5, column=1, columnspan=2, sticky='w')
+        self.every, _ = self.entry(f, 6, 'Seconds between pictures', '6', width=8)
+        self.suggest, _ = self.entry(f, 7, 'Moments to star', '20', width=8)
+        self.longest, _ = self.entry(f, 8, 'Stay with action, seconds', '15', width=8)
+        self.jobs, _ = self.entry(f, 9, 'Pictures at once', '4', width=8)
         self.stills = tk.BooleanVar(value=True)
-        ttk.Checkbutton(f, text='Show photos as well', variable=self.stills).grid(row=8, column=1, sticky='w', pady=3)
-        self.songs, _ = self.entry(f, 9, 'My music folder', last.get('music', ''), self.folder)
-        self.page_folder, _ = self.entry(f, 10, 'Put the page in', str(menu.HERE / 'work'), self.folder)
-        self.row_of_buttons(f, 11, ('Look through the videos', self.scan, False), ('Open the page again', self.open_page, True))
+        ttk.Checkbutton(f, text='Show photos as well', variable=self.stills).grid(row=10, column=1, sticky='w', pady=3)
+        self.songs, _ = self.entry(f, 11, 'My music folder', last.get('music', ''), self.folder)
+        self.page_folder, _ = self.entry(f, 12, 'Put the page in', str(menu.HERE / 'work'), self.folder)
+        self.row_of_buttons(f, 13, ('Look through the videos', self.scan, False), ('Open the page again', self.open_page, True))
 
     def make_tab(self, last):
         f = self.page('2. Build a clip', 'You can build from the page itself. Or choose a plan you saved from it here. The newest is first. Try a quick draft before the real one.')
@@ -147,17 +149,19 @@ class App:
             side.columnconfigure(1, weight=1)
         s = self.set = {}
         s['focus'], _ = self.entry(a, 0, 'Clips about')
-        s['length'], _ = self.entry(a, 1, 'Clip length, seconds', width=8)
-        s['moment'], _ = self.entry(a, 2, 'Each moment, seconds', width=8)
-        s['clips'] = self.choice(a, 3, 'How many clips', CLIPS, 'one')
-        s['title'], _ = self.entry(a, 4, 'Title')
-        s['subtitle'], _ = self.entry(a, 5, 'Smaller line')
-        s['end'], _ = self.entry(a, 6, 'End title')
-        s['date'] = self.choice(a, 7, 'Date on intro', DETAILS, 'none', typed=True)
-        s['place'] = self.choice(a, 8, 'Place on intro', DETAILS, 'none', typed=True)
-        s['place on moments'] = self.choice(a, 9, 'Place on each moment', CORNER, 'off')
+        s['avoid'], _ = self.entry(a, 1, 'Avoid')
+        s['length'], _ = self.entry(a, 2, 'Clip length, seconds', width=8)
+        s['moment'], _ = self.entry(a, 3, 'Each moment, seconds', width=8)
+        s['longest moment'], _ = self.entry(a, 4, 'Stay with action, up to', width=8)
+        s['clips'] = self.choice(a, 5, 'How many clips', CLIPS, 'one')
+        s['title'], _ = self.entry(a, 6, 'Title')
+        s['subtitle'], _ = self.entry(a, 7, 'Smaller line')
+        s['end'], _ = self.entry(a, 8, 'End title')
+        s['date'] = self.choice(a, 9, 'Date on intro', DETAILS, 'none', typed=True)
+        s['place'] = self.choice(a, 10, 'Place on intro', DETAILS, 'none', typed=True)
+        s['place on moments'] = self.choice(a, 11, 'Place on each moment', CORNER, 'off')
         s['music'] = self.choice(b, 0, 'Music', MUSIC, 'auto')
-        self.song, _ = self.entry(b, 1, 'My music file', '', self.song_file)
+        self.song, _ = self.entry(b, 1, 'My music', '', self.song_file)
         s['music start'], _ = self.entry(b, 2, 'Start my music at', width=8)
         s['sound'], _ = self.entry(b, 3, 'Camera sound, 0-100', width=8)
         s['look'] = self.choice(b, 4, 'Look', LOOKS, 'vivid')
@@ -166,9 +170,9 @@ class App:
         s['photos'] = self.choice(b, 7, 'Photos', PHOTOS, 'some')
         s['photo time'], _ = self.entry(b, 8, 'Each photo, seconds', width=8)
         s['photo zoom'] = self.choice(b, 9, 'Photo movement', ZOOM, 'on')
-        s['shape'] = self.choice(a, 10, 'Shape', SHAPES, 'wide')
-        s['upright fit'] = self.choice(b, 10, 'Wide videos, if upright', FITS, 'fill')
-        s['for'] = self.choice(a, 11, 'Make it for', TARGETS, 'youtube')
+        s['shape'] = self.choice(b, 10, 'Shape', SHAPES, 'wide')
+        s['upright fit'] = self.choice(b, 11, 'Wide videos, if upright', FITS, 'fill')
+        s['for'] = self.choice(a, 12, 'Make it for', TARGETS, 'youtube')
         self.fill(START)
         self.first = tk.BooleanVar(value=True)
         ttk.Checkbutton(f, text='Let me check the moments and words before a clip is built (not used by Start watching)', variable=self.first).grid(
@@ -194,9 +198,9 @@ class App:
         return bool(got)
 
     def song_file(self, v):
-        got = filedialog.askopenfilename()
+        got = filedialog.askopenfilenames(title='Choose one or more songs')
         if got:
-            v.set(got)
+            v.set(' | '.join(got))
             self.set['music'].set(OWN)
 
     def existing(self, v, what):
@@ -386,8 +390,10 @@ class App:
     def scan(self):
         folder, out = self.existing(self.videos, 'folder of videos'), menu.tidy(self.page_folder.get() or str(menu.HERE / 'work')).resolve()
         only, focus = self.only.get().replace(',', ' ').split(), self.star.get().strip()
-        args = ['scan', folder, *(['--only', *only] if only else []), *(['--focus', focus] if focus else []),
+        avoid = self.shun.get().strip()
+        args = ['scan', folder, *(['--only', *only] if only else []), *(['--focus', focus] if focus else []), *(['--avoid', avoid] if avoid else []),
                 '--every', self.number(self.every, 'Seconds between pictures', .5), '--suggest', self.whole(self.suggest, 'Moments to star', 0),
+                '--longest', self.number(self.longest, 'Stay with action', 0, 120),
                 '--jobs', self.whole(self.jobs, 'Pictures at once', 1, 16), *([] if self.stills.get() else ['--photos', 'no'])]
         menu.remember(videos=folder)
         if self.songs.get().strip():
@@ -397,7 +403,7 @@ class App:
         def done():
             self.open_page()
             self.say('The page should open in your browser. Pick your moments, then press Quick draft or Build the clip there.\n')
-        self.start([*args, '--out', out], 'Looking through the videos', done, bool(focus))
+        self.start([*args, '--out', out], 'Looking through the videos', done, bool(focus or avoid))
 
     def whole(self, v, what, low, high=None):
         return f'{float(self.number(v, what, low, high)):.0f}'
@@ -538,14 +544,14 @@ class App:
         new = {k: ' '.join(v.get().split()) for k, v in self.set.items()}
         new.update(length=self.number(self.set['length'], 'Clip length', 1, 1800), sound=self.number(self.set['sound'], 'Camera sound', 0, 100))
         new['moment'] = self.number(self.set['moment'], 'Each moment', 1, float(new['length']))
+        new['longest moment'] = 'off' if new['longest moment'].lower() in ('', '0', 'off') else self.number(self.set['longest moment'], 'Stay with action', 1, 120)
         new['photo time'] = self.number(self.set['photo time'], 'Each photo', 1, 60)
         for k, options in (('date', DETAILS), ('place', DETAILS), ('place on moments', CORNER), ('clips', CLIPS), ('music', MUSIC), ('look', LOOKS), ('transition', CHANGES), ('effect', EFFECTS), ('photos', PHOTOS), ('photo zoom', ZOOM), ('shape', SHAPES), ('upright fit', FITS), ('for', TARGETS)):
             new[k] = key(options, k)
         if new['music'] == 'file':
-            song = menu.tidy(self.song.get()) if self.song.get().strip() else None
-            if not song or not (home / song).is_file():
+            new['music'] = ' | '.join(x if x.lower() in clip.TUNES else str(menu.tidy(x)) for x in map(str.strip, self.song.get().split('|')) if x)
+            if not clip.tracks(new['music'], home):
                 raise clip.Problem('Choose your music file, or pick other music.')
-            new['music'] = str(song)
         else:
             new['music start'] = '0:00'
         if new['subtitle'] and not new['title']:
@@ -563,7 +569,7 @@ class App:
         home = self.save()
         if not switches:
             self.say(f'Copy videos and photos into {home}\nClips will appear in {home / "clips"}. Press Stop when you have finished.\n')
-        focus = bool(self.set['focus'].get().strip())
+        focus = bool(self.set['focus'].get().strip() or self.set['avoid'].get().strip())
         if switches and self.first.get() and self.set['clips'].get() == CLIPS['one']:
             out = menu.tidy(self.page_folder.get() or str(menu.HERE / 'work')).resolve()
             began = time.time() - 2

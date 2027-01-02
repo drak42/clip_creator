@@ -38,8 +38,9 @@ with tempfile.TemporaryDirectory() as t:
 
     a.videos.set('~/Movies/GoPro Footage')
     a.star.set('rc cars')
+    a.shun.set('walking behind a person')
     a.page_folder.set('work')
-    shot('app-pick', 'Done', 'Looking through the videos\n6 videos, 48 pictures to take\n  48/48 pictures, 100%\n  looked at 48/48 pictures for rc cars\n', 100)
+    shot('app-pick', 'Done', 'Looking through the videos\n6 videos, 48 pictures to take\n  48/48 pictures, 100%\n  48/48 pictures checked for rc cars, 100%\n  48/48 pictures checked for walking behind a person, 100%\n  20/20 starred moments followed, 100%\n', 100)
     a.tabs.select(1)
     for b in a.buttons:
         b.configure(state='disabled')
@@ -48,6 +49,6 @@ with tempfile.TemporaryDirectory() as t:
          'Building the clip\nChecking 6 files...\nBuilding 60 seconds from 15 moments...\n  42%, about 3 minutes left\n', 42)
     a.tabs.select(2)
     a.home.set('~/Movies/ClipDrop')
-    a.fill({'focus': 'rc cars', 'length': '40', 'title': 'River crawl', 'subtitle': 'Bush tracks and rocks', 'date': 'auto', 'place': 'auto', 'music': 'driving', 'look': 'film', 'transition': 'mix'})
+    a.fill({'focus': 'rc cars', 'avoid': 'walking behind a person', 'length': '40', 'title': 'River crawl', 'subtitle': 'Bush tracks and rocks', 'date': 'auto', 'place': 'auto', 'music': 'driving', 'look': 'film', 'transition': 'mix'})
     shot('app-watch', 'Watching...', 'Watching\nCopy videos and photos into ~/Movies/ClipDrop\nClips will appear in ~/Movies/ClipDrop/clips. Press Stop when you have finished.\n')
     root.destroy()

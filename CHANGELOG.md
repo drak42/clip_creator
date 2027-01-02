@@ -2,6 +2,16 @@
 
 Fixes raise the last number, new features the middle one. The first number goes up if older plans or settings stop working.
 
+## 1.4.0 (2 January 2027)
+
+- **Avoid:** say what you don't want, such as `walking behind a person`, and those parts aren't starred or used.
+- **Staying with the action:** when the action goes on, a moment carries on until it stops, for up to 15 seconds. You can change the limit or turn it off. This applies to starred moments and to clips made for you, so watch folders you already have will make longer moments too.
+- **Start at:** change when each moment starts on the page, without editing the plan.
+- **Several songs in one clip:** for long clips, choose more songs to play one after another, or all your music.
+- **In the order filmed:** videos go by the time they were filmed, not by file name, so the parts of a long GoPro recording stay together. **Put in the order filmed** does the same for moments you picked by hand.
+- **Missing places are pointed out:** if you ask for places and your files don't have any, the page says so and where to type one.
+- **Trying other words is quicker:** once the pictures have been looked at, a new focus or avoid takes seconds.
+
 ## 1.3.0 (1 January 2027)
 
 - **Build from the page:** when the page is opened from the app, it has **Quick draft** and **Build the clip** buttons, and shows how far it is. There is no need to save a plan first.

@@ -189,10 +189,12 @@ def scan():
     folder = path('\nFolder your videos and photos are in (you can drag it here)', last.get('videos', ''))
     only = words('Only those with this in the name, such as 3885. Leave empty for all')
     focus = words('Star moments that show, such as rc cars or horses, person. Leave empty for the liveliest')
+    avoid = words('Never star moments that show, such as walking behind a person. Leave empty for nothing')
     args, out = [], HERE / 'work'
     if yes('Change anything else? Most people can say no'):
         args += ['--every', f'{number("Seconds between pictures", 6, .5):g}']
         args += ['--suggest', f'{number("How many moments to star", 20, 0):.0f}']
+        args += ['--longest', f'{number("Stay with the action in a moment for up to how many seconds? 0 keeps them all at 4", 15, 0, 120):g}']
         args += ['--jobs', f'{number("Pictures to take at once", 4, 1, 16):.0f}']
         if not yes('Show photos as well as videos?', True):
             args += ['--photos', 'no']
@@ -200,10 +202,10 @@ def scan():
             args += ['--music', path('Music folder', last.get('music', ''))]
             remember(music=args[-1])
         out = path('Where to put the page', out, make=True)
-    ready(focus)
+    ready(focus or avoid)
     remember(videos=folder)
     args = ['scan', folder, *(['--only', *shlex.split(only.replace(',', ' ').replace("'", "\\'"))] if only else []),
-            *(['--focus', focus] if focus else []), *args, '--out', out]
+            *(['--focus', focus] if focus else []), *(['--avoid', avoid] if avoid else []), *args, '--out', out]
     if go(*args):
         webbrowser.open((out / 'pick.html').as_uri())
         print('\nThe page should open in your browser. Click the moments you want and press Save plan.'
@@ -282,14 +284,31 @@ def current(file):
     return now
 
 
+def songs(home, now):
+    """One or more songs or folders of music, to play one after another."""
+    print('\nFor a long clip, give several songs with | between them, or a folder of music. Each plays to its end, then the next.')
+    while True:
+        got = ask('Music (you can drag it here)', now)
+        new = ' | '.join(x if x.lower() in clip.TUNES else str((home / tidy(x)).resolve()) for x in map(str.strip, got.split('|')) if x)
+        try:
+            if clip.tracks(new, home):
+                return new
+            print('  Please type it, or drag it into this window. Press Ctrl+C to go back.')
+        except clip.Problem as e:
+            print(f'  {e}')
+
+
 def settings(file):
     text, now = file.read_text(encoding='utf-8-sig'), current(file)
     new = {}
     print('\nPress Enter to keep what is in brackets.')
     new['focus'] = words('What should clips be about, such as rc cars or horses, person. Leave empty for the liveliest moments', now['focus'])
+    new['avoid'] = words('What should be left out, such as walking behind a person. Leave empty for nothing', now['avoid'])
     as_number = lambda k: float(now[k]) if re.fullmatch(r'\d+(\.\d+)?', now[k]) else float(clip.WATCH[k])
     new['length'] = f'{number("Length of the clip, in seconds", as_number("length"), 1, 1800):g}'
     new['moment'] = f'{number("Length of each moment, in seconds", min(as_number("moment"), float(new["length"])), 1, float(new["length"])):g}'
+    longest = f'{number("Stay with the action for up to, in seconds. 0 keeps every moment the same length", 0 if now["longest moment"].lower() in ("off", "none") else as_number("longest moment"), 0, 120):g}'
+    new['longest moment'] = 'off' if longest == '0' else longest
     new['clips'] = pick('How many clips?', {'one': 'One from all the videos added together', 'each': 'One for every video'}, now['clips'])
     new['photos'] = pick('Photos?', PHOTOS, now['photos'].lower()) if new['clips'] == 'one' else now['photos']
     if new['clips'] == 'one' and new['photos'] != 'none':
@@ -305,10 +324,10 @@ def settings(file):
             new[k] = words(f'The {name}', now[k] if usual == 'own' else '') or 'none'
     new['place on moments'] = pick('Show where each moment was filmed, while it plays?', CORNER, now['place on moments'].lower())
     own = now['music'].lower() not in (*clip.TUNES, 'none')
-    music = pick('Music?', {**{k: f'{v} (made by clip_creator)' for k, v in clip.TUNES.items()}, 'file': 'A file of my own', 'none': 'No music'},
+    music = pick('Music?', {**{k: f'{v} (made by clip_creator)' for k, v in clip.TUNES.items()}, 'file': 'My own, one or more', 'none': 'No music'},
                  'file' if own else now['music'].lower())
     if music == 'file':
-        new['music'] = path('Music file (you can drag it here)', file.parent / now['music'] if own else '', kind='file')
+        new['music'] = songs(file.parent, now['music'] if own else '')
         new['music start'] = ask('Start the music at', now['music start'] if own else '0:00')
     else:
         new['music'] = music
@@ -339,7 +358,7 @@ def watch():
         return
     try:
         asked = clip.read_request(file)
-        focus = asked['focus']
+        focus = asked['focus'] or asked['avoid']
     except clip.Problem as e:
         print(f'\nPlease fix {file.name} first: {e}')
         return

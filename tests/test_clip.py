@@ -95,7 +95,7 @@ class Clip(unittest.TestCase):
         for bad in (f'music: {song}\nmusic start: 0:09', f'music: {song}\nmusic start: soon', 'music: gone.mp3', 'music: tall.mp4'):
             with self.assertRaises(clip.Problem, msg=bad):
                 clip.read_plan(self.plan(bad + '\ntall.mp4 | 0 | 1'))
-        self.assertEqual(clip.read_plan(self.plan('music: Calm\ntall.mp4 | 0 | 1'))[0]['music'], 'calm')
+        self.assertEqual(clip.read_plan(self.plan('music: Calm\ntall.mp4 | 0 | 1'))[0]['music'], ['calm'])
         made = set()
         for style in clip.TUNES:
             clip.tune(self.d / 't.wav', 5.5, style)
@@ -180,6 +180,30 @@ class Clip(unittest.TestCase):
         self.assertEqual(out.getvalue().strip(), f'clip_creator {clip.VERSION}')
         changes = (Path(clip.__file__).parent / 'CHANGELOG.md').read_text(encoding='utf-8')
         self.assertEqual(re.findall(r'^## ([0-9.]+) ', changes, re.M)[0], clip.VERSION)          # the newest is first
+
+    def test_order_filmed(self):
+        from datetime import datetime
+        at = datetime(2026, 12, 31, 9, 30)
+        for name, want in (('GOPR4080.MP4', at), ('20261231_093000.mp4', datetime(2026, 12, 31, 9, 30)), ('VID_20261230_101112.mp4', datetime(2026, 12, 30, 10, 11, 12)),
+                           ('99999999_999999.mp4', at)):
+            self.assertEqual(filmed.named(name, at), want)
+        self.assertEqual(filmed.named('WhatsApp Video 2026-12-31 at 12.36.45.mp4'), datetime(2026, 12, 31, 12, 36, 45))
+        self.assertEqual(filmed.named('WhatsApp Video 2026-12-31 at 1.36.45 PM.mp4'), datetime(2026, 12, 31, 13, 36, 45))
+        self.assertEqual(filmed.named('VID-20261231-WA0003.mp4').day, 31)
+        self.assertIsNone(filmed.named('holiday.mp4'))
+        d = self.d / 'order'
+        d.mkdir()
+        for name, when in (('GOPR4081.MP4', '10:07:11'), ('GP014080.MP4', '09:43:24'), ('GOPR4080.MP4', '09:31:24'), ('a.mp4', '')):
+            clip.run([clip.tool('ffmpeg'), '-v', 'error', '-y', '-i', self.d / 'tall.mp4', '-c', 'copy', '-metadata', f'comment={name}',
+                      *(['-metadata', f'creation_time=2026-12-31T{when}Z'] if when else []), d / name])
+        want = ['GOPR4080.MP4', 'GP014080.MP4', 'GOPR4081.MP4', 'a.mp4']
+        self.assertEqual([p.name for p in clip.in_order(sorted(d.glob('*')))], want)
+        clip.main(['scan', str(d), '--out', str(self.d / 'order page')])
+        data = json.loads(re.search(r'const D=(.*?),\$=', (self.d / 'order page' / 'pick.html').read_text(encoding='utf-8')).group(1))
+        self.assertEqual([v['file'] for v in data['videos']], want)
+        rows = [(d / n, 5, [{'t': 2, 'score': s, 'match': 1}]) for n, s in zip(reversed(want), (.9, .8, .7, .6))]
+        got = clip.mix_in(rows, [], {'length': 16, 'moment': 4, 'photo time': 3, 'focus': '', 'photos': 'some'})
+        self.assertEqual([g[0].name for g in got], want)
 
     def test_running_order(self):
         names = ['GP013885.MP4', 'b.mp4', 'GOPR3885.MP4', 'GX020007.MP4', 'GP103885.MP4', 'a.mp4', 'GX010007.MP4']
@@ -292,8 +316,8 @@ class Clip(unittest.TestCase):
         exif.get_ifd(0x8769)[0x9003] = '2026:12:31 00:30:00'
         exif.get_ifd(0x8825).update({1: 'S', 2: (38.0, 15.0, 36.0), 3: 'E', 4: (175.0, 6.0, 0.0)})
         p = self.picture_file(self.d / 'when.jpg', (800, 600), exif=exif)
-        self.assertEqual(clip.when_where(p), {'date': date(2026, 12, 31), 'place': ('Te Kuiti', 'New Zealand')})
-        none = {'date': None, 'place': None}
+        self.assertEqual({**clip.when_where(p), 'time': 0}, {'date': date(2026, 12, 31), 'place': ('Te Kuiti', 'New Zealand'), 'time': 0})
+        none = {'date': None, 'place': None, 'time': None}
         self.assertEqual(clip.when_where(self.picture_file(self.d / 'bare.jpg', (800, 600))), none)
         for taken, gps in (('0000:00:00 00:00:00', {}), (None, {1: 'S', 2: 'x', 3: 'E', 4: ()}), ('2990:01:01 00:00:00', {2: (0, 0, 0), 4: (0, 0, 0)})):
             self.assertEqual(filmed.photo(taken, gps), none)
@@ -416,13 +440,13 @@ class Clip(unittest.TestCase):
         nz = {'com.apple.quicktime.location.ISO6709': '-38.2600+175.1000+050.1/', 'com.apple.quicktime.creationdate': '2026-12-31T00:30:00+1300',
               'creation_time': '2026-12-30T11:30:00.000000Z'}
         found = filmed.details(nz)
-        self.assertEqual(found, {'date': date(2026, 12, 31), 'place': ('Te Kuiti', 'New Zealand')})
+        self.assertEqual({**found, 'time': 0}, {'date': date(2026, 12, 31), 'place': ('Te Kuiti', 'New Zealand'), 'time': 0})
         self.assertEqual(filmed.line('auto', 'auto', [found]), '31 December 2026  ·  Te Kuiti, New Zealand')
         self.assertEqual(filmed.line('none', 'My spot', [found]), 'My spot')
         self.assertEqual(filmed.details({'creation_time': '2024-03-19T23:30:44.000000Z'}, gopro=True)['date'], date(2024, 3, 19))
         for bad in ({}, {'location': '+00.0000+000.0000/'}, {'location': '-40.0+160.0/'}, {'location': '+95.0+010.0/'}, {'location': 'rubbish'},
                     {'creation_time': '1904-01-01T00:00:00Z'}, {'creation_time': '0001-01-01T00:00:00+1400'}, {'creation_time': 'x'}, {'creation_time': '2990-01-01T00:00:00Z'}):
-            self.assertEqual(filmed.details(bad), {'date': None, 'place': None}, bad)
+            self.assertEqual(filmed.details(bad), {'date': None, 'place': None, 'time': None}, bad)
         self.assertIsNone(filmed.details({'creation_time': '2015-01-01T00:01:00Z'}, gopro=True)['date'])      # its clock was never set
         a, b, c = date(2026, 12, 30), date(2026, 12, 31), date(2027, 1, 2)
         self.assertEqual([filmed.dates(x) for x in ([a, a], [b, a], [c, a], [date(2026, 11, 2), a])],
@@ -571,11 +595,139 @@ class Clip(unittest.TestCase):
         with mock.patch.object(focus, 'scores', lambda p, w, k: fake(p, w, k, .9)):
             clip.main(['watch', str(d), '--once'])
             self.assertEqual(len(seen), 1)                          # same request, so not tried again
-            (d / 'clip.txt').write_text('length: 4\nmoment: 2\nfocus: dog', encoding='utf-8')
+            (d / 'clip.txt').write_text('length: 4\nmoment: 2\nlongest moment: off\nfocus: dog', encoding='utf-8')
             clip.main(['watch', str(d), '--once'])
         self.assertEqual(seen, ['horses, person', 'dog'])
         self.assertIn('Finished: clips/', log())
         self.assertNotIn('Not sure', log())
+
+    def moving(self, name, still):
+        """Pictures for every second of a video that moves, except in these seconds."""
+        from PIL import Image
+        (self.d / name).mkdir()
+        out, x = {}, 0
+        for n in range(60):
+            out[n] = self.d / name / f's{n:06d}.jpg'
+            im = Image.new('L', (160, 90), 90)
+            im.paste(200, (x, 0, x + 40, 90))
+            im.save(out[n])
+            x = x if n in still else (x + 30) % 120
+        return out
+
+    def test_follows_the_action(self):
+        f, shot = self.d / 'tall.mp4', lambda t: {'t': t, 'known': remember.known(self.d / 'tall.mp4')}
+        pictures = self.moving('act', {*range(0, 10), 20, *range(30, 41), *range(55, 60)})
+        self.assertEqual(clip.action(pictures, 15), (10, 30))               # one still second, at 20, isn't a break
+        self.assertIsNone(clip.action(pictures, 5))
+        self.assertIsNone(clip.action({}, 5))
+        seen = []
+
+        def fake(paths, words, keep):
+            seen.append(words)
+            for i, p in enumerate(paths):
+                n = int(Path(p).stem[1:])
+                keep(i, .9 if (words == 'legs' and n >= 24) or (words == 'cars' and n < 50) else .1)
+        with mock.patch.object(clip, 'close_up', lambda f, a, b: {n: p for n, p in pictures.items() if a <= n < b}), \
+                mock.patch.object(clip, 'probed', lambda f: {'seconds': 60}), mock.patch.object(focus, 'scores', fake):
+            go = lambda t, longest=30, **more: clip.follow(f, shot(t), 4, longest, **more)
+            self.assertEqual(go(15), (10, 20))                              # all of the action, if there is room
+            self.assertEqual(go(28, 15), (15, 15))                          # the action ends soon, so it starts earlier
+            self.assertEqual(go(15, 8), (13.4, 8))                          # never longer than asked
+            self.assertEqual(go(35), (33.4, 4))                             # nothing moves: a normal moment
+            self.assertEqual(go(15, 0), (13.4, 4))
+            self.assertEqual(seen, [])
+            start, long = go(15, avoid='legs')
+            self.assertTrue(start == 10 and 22 <= start + long <= 24, (start, long))      # stops before what to avoid
+            self.assertIsNone(go(26, avoid='legs'))
+            start, long = go(44, focus_on='cars')
+            self.assertTrue(48 <= start + long <= 53, (start, long))        # stops when the focus has gone
+        with mock.patch.object(clip, 'close_up', side_effect=clip.Problem('x')):
+            self.assertEqual(clip.follow(f, shot(3), 2, 15), (2.2, 2))      # the pictures can't be taken
+
+    def test_close_up(self):
+        got = clip.close_up(self.d / 'tall.mp4', 1.5, 99)
+        self.assertEqual(sorted(got), [1, 2, 3, 4])
+        with mock.patch.object(clip, 'run', side_effect=AssertionError):    # remembered
+            self.assertEqual(clip.close_up(self.d / 'tall.mp4', 2, 4), {n: got[n] for n in (2, 3)})
+
+    def test_never_the_same_action_twice(self):
+        self.assertEqual(clip.unused((10, 20), 15, [(0, 12), (25, 40)], 2), (12, 13))
+        self.assertEqual(clip.unused((10, 20), 15, [], 2), (10, 20))
+        self.assertIsNone(clip.unused((10, 20), 15, [(0, 14.5), (15.5, 40)], 2))
+        self.assertIsNone(clip.unused(None, 15, [], 2))
+        rows = [(Path('a'), 300, [{'t': t, 'score': .9, 'match': 1} for t in range(4, 300, 8)])]
+        for speed in (1, 2, .5):
+            got = clip.choose(rows, 60, 4, stay=lambda f, s: (max(0, s['t'] - 2), 12 if s['t'] % 16 == 4 else 4), speed=speed)
+            self.assertAlmostEqual(sum(g[2] for g in got), 60, delta=2.1)
+            for x, y in zip(got, got[1:]):
+                self.assertLessEqual(x[1] + x[2] * speed, y[1] + .11)
+        self.assertGreater(len({g[2] for g in got}), 1)
+
+    def test_avoid(self):
+        d, w = self.folder('shun', 'length: 4\nmoment: 2\nmusic: none\navoid: dog\nphotos: all', 'tall.mp4', 'with sound.mp4'), self.d / 'shun page'
+        self.picture_file(d / 'a.jpg', (900, 600))
+
+        def fake(paths, words, keep, some=True):
+            for i, p in enumerate(paths):
+                keep(i, .9 if not some or 'photo' in Path(p).stem or Path(p).stem in ('00000050', '00000150') else .1)
+        with mock.patch.object(focus, 'scores', fake):
+            clip.main(['scan', str(d), '--out', str(w), '--every', '1', '--avoid', 'dog'])
+            data = json.loads(re.search(r'const D=(.*?),\$=', (w / 'pick.html').read_text(encoding='utf-8')).group(1))
+            shots = [s for v in data['videos'] for s in v['shots']]
+            self.assertEqual((data['avoid'], sum(bool(s.get('avoid')) for s in shots)), ('dog', 5))
+            self.assertTrue(any(s['star'] for s in shots))
+            self.assertFalse(any(s['star'] and s.get('avoid') for s in shots))
+            clip.main(['watch', str(d), '--once'])
+        plan = next((d / 'clips').glob('*.txt')) if not (d / 'clips' / 'log.txt').is_file() else next(p for p in (d / 'clips').glob('*.txt') if p.name != 'log.txt')
+        self.assertNotIn('a.jpg', plan.read_text(encoding='utf-8'))         # even with photos: all
+        (d / 'clip.txt').write_text('avoid: cat', encoding='utf-8')
+        with mock.patch.object(focus, 'scores', lambda p, w, k: fake(p, w, k, False)):
+            clip.main(['watch', str(d), '--once', '--redo'])
+        self.assertIn('looks like "cat"', (d / 'clips' / 'log.txt').read_text(encoding='utf-8'))
+        with self.assertRaises(SystemExit):
+            clip.main(['scan', str(d), '--focus', 'dog', '--avoid', 'Dog'])
+
+    def test_several_songs(self):
+        import wave
+        from array import array
+        d = self.d / 'set'
+        d.mkdir()
+        for name, hz in (('1 low', 200), ('2 high', 2000)):                 # 4 seconds each
+            with wave.open(str(d / f'{name}.wav'), 'wb') as w:
+                w.setnchannels(1), w.setsampwidth(2), w.setframerate(8000)
+                w.writeframes(array('h', [9000 * (1 if i * hz * 2 // 8000 % 2 else -1) for i in range(32000)]).tobytes())
+        self.assertEqual([p if isinstance(p, str) else p.name for p in clip.tracks('Calm | "set" | none', self.d)], ['calm', '1 low.wav', '2 high.wav'])
+        (self.d / 'hush').mkdir()
+        for bad in ('hush', 'calm | tall.mp4', 'calm | gone.mp3'):
+            self.assertRaises(clip.Problem, clip.tracks, bad, self.d)
+
+        def high(made, at):
+            raw = d / 'part.raw'
+            clip.run([clip.tool('ffmpeg'), '-v', 'error', '-y', '-ss', at, '-t', '0.3', '-i', made, '-ac', '1', '-ar', '8000', '-f', 's16le', raw])
+            a = array('h', raw.read_bytes())
+            return sum((x < 0) != (y < 0) for x, y in zip(a, a[1:])) > 400   # how often it crosses the middle
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            made = clip.make(argparse.Namespace(plan=self.plan('music: set\nlook: plain\n' + 'with sound.mp4 | 0 | 5\n' * 2, 'set.txt'), out=str(d), draft=True))[0]
+        self.assertEqual([high(made, t) for t in (1, 2, 4.5, 6, 8)], [False, False, True, True, False])      # then again from the first
+        self.assertIn('2 of 2 tracks', out.getvalue())
+        self.assertAlmostEqual(clip.probe(made)['seconds'], 10, delta=.15)
+
+    def test_remembers_what_it_saw(self):
+        import types
+        try:
+            import numpy as np
+        except ImportError:
+            self.skipTest('numpy is not installed')
+        p, looked = self.d / 'saw.jpg', []
+        self.picture_file(p, (64, 64))
+        model = types.SimpleNamespace(name='test', look=lambda a: looked.append(1) or np.array([.5, .25]))
+        with mock.patch.object(focus, 'load', lambda p: None):
+            for _ in range(2):
+                self.assertEqual(list(focus.seen(model, p)), [.5, .25])
+            self.assertEqual(len(looked), 1)
+            p.with_suffix('.test.npy').write_bytes(b'broken')
+            self.assertEqual(list(focus.seen(model, p)), [.5, .25])
 
     def test_remembers(self):
         d, w = self.folder('again', '', 'tall.mp4').resolve(), self.d / 'again page'
@@ -601,9 +753,9 @@ class Clip(unittest.TestCase):
             n, said, second = go()
         self.assertEqual((n, first), (0, second))
         self.assertIn('5 remembered from before', said)
-        go('--focus', 'horses')
-        go('--focus', ' horses,')
-        go('--focus', 'dog')
+        go('--focus', 'horses', '--longest', '0')
+        go('--focus', ' horses,', '--longest', '0')
+        go('--focus', 'dog', '--longest', '0')
         self.assertEqual(asked, [('horses', 5), ('horses', 1), ('dog', 5), ('dog', 1)])           # videos, then photos; each once
         next(remember.known(d / 'tall.mp4').dir.glob('0*.jpg')).unlink()
         self.assertEqual(go()[0], 1)                                # a lost picture is taken again
@@ -637,7 +789,7 @@ class Clip(unittest.TestCase):
             clip.main(['watch', str(d), '--once'])
         self.assertEqual(made.call_count, 1)
         log = (d / 'clips' / 'log.txt').read_text(encoding='utf-8')
-        self.assertIn('Left out 2 exact repeats: 3.jpg, z copy.mp4', log.replace('3 copy.jpg', '3.jpg'))
+        self.assertIn('Left out 2 exact repeats: z copy.mp4, 3.jpg', log.replace('3 copy.jpg', '3.jpg'))
         self.assertIn('Making a clip from 1 video and 6 photos: ', log)
         self.assertIn(' and 4 more\n', log)
         self.assertLess(max(map(len, log.splitlines())), 200)
@@ -691,7 +843,7 @@ class Clip(unittest.TestCase):
             self.assertEqual(focus.everyday(w), n, w)
 
     def test_bad_requests(self):
-        for n, text in enumerate(('nope: 1', 'length: 2\nmoment: 5', 'length: long', 'clips: some', 'for: vhs', 'music: gone.mp3')):
+        for n, text in enumerate(('nope: 1', 'length: 2\nmoment: 5', 'length: long', 'clips: some', 'for: vhs', 'music: gone.mp3', 'music: calm | gone.mp3', 'longest moment: 900', 'longest moment: long', 'focus: cars, dog\navoid: Dog')):
             f = self.d / f'r{n}.txt'
             f.write_text(text, encoding='utf-8')
             with self.assertRaises(clip.Problem, msg=text):
@@ -812,7 +964,7 @@ class Clip(unittest.TestCase):
         self.picture_file(d / 'tall.mp4 still.jpg', (600, 900))
         self.picture_file(d / 'tall.mp4 icon.jpg', (90, 60))
         for photo, want in (('yes', {'tall.mp4': False, 'tall.mp4 still.jpg': True}), ('no', {'tall.mp4': False})):
-            clip.main(['scan', str(d), '--out', str(w), '--every', '1', '--only', 'tall.mp4', '--photos', photo, '--suggest', '3'])
+            clip.main(['scan', str(d), '--out', str(w), '--every', '1', '--only', 'tall.mp4', '--photos', photo, '--suggest', '3', '--longest', '0'])
             data = json.loads(re.search(r'const D=(.*?),\$=', (w / 'pick.html').read_text(encoding='utf-8')).group(1))
             self.assertEqual({v['file']: v['photo'] for v in data['videos']}, want)
             self.assertEqual(sum(s['star'] for v in data['videos'] for s in v['shots']), 3)      # never more than asked for

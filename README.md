@@ -57,7 +57,7 @@ For the titles, choose ready-made wording or type your own. Each moment can also
 
 ![The page for picking moments](docs/media/pick.png)
 
-A ★ marks frames that are bright, sharp and changing, or the best matches if you gave a focus.
+A ★ marks frames that are bright, sharp and changing, or the best matches if you gave a focus. Starred moments stay with the action until it breaks, for up to 15 seconds.
 
 **3. Build it**
 
@@ -81,6 +81,8 @@ The first line is only needed once, and only if you want to use a focus. The sec
 
 `scan` can use a focus too: add `--focus "horses"` to star the best matches on the page.
 
+**Avoid** is the opposite: `--avoid "walking behind a person"` when you scan, or `avoid:` in `clip.txt`, leaves those parts out.
+
 ## The plan
 
 The plan is plain text, so you can change it by hand:
@@ -103,7 +105,7 @@ Each moment is: video, start time, seconds in the finished clip, then an effect 
 
 | Setting | What it does |
 |---|---|
-| `music` | `auto` (upbeat), `calm` or `driving` for a tune made by the script, `none`, or the path to a music file |
+| `music` | `auto` (upbeat), `calm` or `driving` for a tune made by the script, `none`, or the path to a music file. Put `\|` between several to play them one after another, or give a folder |
 | `music start` | where in your music file to start, such as `0:45` |
 | `sound` | how loud the camera's own sound is, 0 to 100. It starts at 0 because cameras pick up people talking |
 | `look` | `vivid`, `plain`, `film`, `warm`, `cool`, `vintage` or `black and white` |

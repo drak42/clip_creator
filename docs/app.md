@@ -23,9 +23,9 @@ You need Python 3.10 or newer, and FFmpeg (see the [README](../README.md)). Some
 ![The first tab](media/app-pick.png)
 
 1. Choose the folder your videos and photos are in. Untick **Show photos as well** to leave photos out.
-2. If you like, say which videos to use, and what to star, such as `rc cars`.
+2. If you like, say which videos to use, what to star, such as `rc cars`, and what to avoid, such as `walking behind a person`. **Stay with action** is how long a starred moment can carry on while the action does. 0 keeps them all at 4 seconds.
 3. Press **Look through the videos**. A page opens in your browser.
-4. Click the moments and photos you want. Click a star to add something to your shortlist, or take it off. Then set the words, places, music, effects and shape.
+4. Click the moments and photos you want. Click a star to add something to your shortlist, or take it off. Then set the words, places, music, effects and shape. Under each moment you can change when it starts.
 5. Press **Quick draft** on the page to check it, then **Build the clip**. Leave the app open while it works. Each one opens when it is ready, and is saved in Downloads, or where the second tab says.
 6. To share it, press **Put it on YouTube** or **Put it on Instagram**. See [sharing](#share-a-clip).
 
@@ -55,7 +55,7 @@ An [upright clip](user-guide.md#upright-clips) of up to 3 minutes goes on YouTub
 ![The watch folder tab](media/app-watch.png)
 
 1. Choose a folder, or type the name of a new one.
-2. Set what you want: what clips are about, length, words, date and place, music, look, effects, photos and shape.
+2. Set what you want: what clips are about, what to avoid, length, how long to stay with the action, words, date and place, music, look, effects, photos and shape.
 3. Leave **Let me check the moments** ticked to see what was chosen before a clip is built. A page opens with the moments and words already filled in. Change what you like, then build it from the page. Untick it to have the clip built straight away.
 4. Press one of these:
 

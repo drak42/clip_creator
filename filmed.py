@@ -71,7 +71,7 @@ def sound(spot):
 
 
 def details(tags, gopro=False, track=b''):
-    """{'date': date or None, 'place': (town, country) or None} from a video's tags and a GoPro's GPS track."""
+    """{'date': date or None, 'place': (town, country) or None, 'time': local time it began or None} from a video's tags and a GoPro's GPS track."""
     spot = when = near = None
     for k in HERE:
         m = re.match(r'([+-]\d{1,2}(?:\.\d+)?)([+-]\d{1,3}(?:\.\d+)?)(?!\d)', tags.get(k, ''))
@@ -104,7 +104,25 @@ def details(tags, gopro=False, track=b''):
                 when = None
     # A camera whose clock was never set gives a date like 1 January 2015.
     good = likely(when) and not (gopro and not gps and (when.month, when.day) == (1, 1) and when.year <= 2016)
-    return {'date': when.date() if good else None, 'place': near[:2] if near else None}
+    return {'date': when.date() if good else None, 'place': near[:2] if near else None, 'time': when.replace(tzinfo=None) if good else None}
+
+
+def named(name, when=None):
+    """When filming began, from the file's name or what the file says. Android phones name files by when they began, but note when they ended."""
+    def read(text, form):
+        try:
+            return datetime.strptime(text, form)
+        except ValueError:
+            return None
+    m = re.match(r'(?:VID_|IMG_)?(\d{8}_\d{6})(?!\d)', name)
+    got = read(m[1], '%Y%m%d_%H%M%S') if m else None
+    if not likely(got):
+        got = when
+    if not got and (m := re.search(r'(\d{4}-\d\d-\d\d) at (\d{1,2}\.\d\d\.\d\d)( [AP]M)?', name)):        # WhatsApp: when it was sent
+        got = read(m[1] + m[2] + (m[3] or ''), '%Y-%m-%d%I.%M.%S %p' if m[3] else '%Y-%m-%d%H.%M.%S')
+    if not got and (m := re.search(r'-(\d{8})-WA\d+', name)):
+        got = read(m[1] + '235959', '%Y%m%d%H%M%S')
+    return got if likely(got) else None
 
 
 def likely(when):
@@ -123,7 +141,7 @@ def photo(taken, gps):
         near = nearest(*spot) if sound(spot) else None
     except (KeyError, TypeError, ValueError, ZeroDivisionError):
         pass
-    return {'date': when.date() if likely(when) else None, 'place': near[:2] if near else None}
+    return {'date': when.date() if likely(when) else None, 'place': near[:2] if near else None, 'time': when if likely(when) else None}
 
 
 def dates(days):

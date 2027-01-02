@@ -86,6 +86,8 @@ It looks in the folder, and any folders inside it, then makes `pick.html`. Open 
 | Switch | Usually | What it does |
 |---|---|---|
 | `--focus "rc cars"` | off | stars the moments that best match these words, instead of the liveliest ones. Separate different things with commas. See [Focus](#focus) |
+| `--avoid "walking behind a person"` | off | never stars moments that show this. See [Avoid](#avoid) |
+| `--longest 30` | 15 | stays with the action in a starred moment for up to this many seconds. 0 keeps them all at 4. See [Staying with the action](#staying-with-the-action) |
 | `--only NAME NAME` | all videos | uses only videos with one of these in the file name. `--only 3885 3886` finds `GOPR3885.MP4` and `GP013886.MP4` |
 | `--photos no` | `yes` | leaves photos off the page |
 | `--every 3` | 6 | seconds between pictures. Lower finds shorter moments but takes longer. The lowest is 0.5 |
@@ -134,7 +136,7 @@ These go in a plan or in a watch folder's `clip.txt`, one to a line, such as `lo
 | `date` | `none`, `auto` for the date in the videos, or your own words | `none` |
 | `place` | `none`, `auto` for the nearest town to where they were filmed, or your own words | `none` |
 | `place on moments` | `on` to show the nearest town in the top right corner of each moment, or `off` | `off` |
-| `music` | `auto`, `calm`, `driving`, `none`, or the path to a file | `auto` |
+| `music` | `auto`, `calm`, `driving`, `none`, or the path to a file or folder. Put `\|` between several. See [several songs](#several-songs) | `auto` |
 | `music start` | a time, such as `0:45`. For your own music only | the beginning |
 | `sound` | camera sound, 0 to 100 | 0 |
 | `look` | `vivid`, `plain`, `film`, `warm`, `cool`, `vintage`, `black and white` | `vivid` |
@@ -158,8 +160,10 @@ Only in `clip.txt`:
 | Setting | Choices | If left out |
 |---|---|---|
 | `focus` | what to look for, such as `rc cars` or `person, dog` | the liveliest moments |
+| `avoid` | what to leave out, such as `walking behind a person` | nothing |
 | `length` | seconds, up to 1800 | 60 |
 | `moment` | seconds for each moment, at least 1 | 4 |
+| `longest moment` | how long a moment can stay with the action, up to 120 seconds, or `off` | 15 |
 | `clips` | `one` from all the videos added together, or `each` | `one` |
 | `photos` | `none`, `some` for a few between the video moments, or `all` for as many as fit | `some` |
 | `photo time` | seconds to show each photo, 1 to 60 | 3 |
@@ -240,6 +244,32 @@ This chooses the moments and makes a page with them already in your clip, along 
 - It recognises kinds of things, such as a person. It doesn't know who anyone is.
 - Allow a few minutes for each batch. Long videos are looked at every 1 to 10 seconds, so a very short moment can be missed.
 
+### Avoid
+
+`avoid` is the opposite of `focus`. It leaves out things you don't want to see:
+
+    avoid: walking behind a person, legs and feet
+
+- On the page, pictures to avoid are dimmed and not starred. You can still add one by clicking it.
+- It wins over `focus`. A picture that shows an RC car and something to avoid is left out.
+- Say what the picture looks like, such as `walking behind a person` or `a blurry photo`. It judges still pictures, so it can't tell what is happening between them.
+- Be careful with everyday words. `person` leaves out every picture with anyone in it, even far away.
+- It gets things wrong sometimes, so check the clip. To cut a bit off a moment yourself, change its [start and length](#start-and-length).
+- It needs the same extra part as `focus`.
+
+### Staying with the action
+
+Most moments are 4 seconds. When the action goes on for longer, the app stays with it until it breaks, then moves on to the next moment. It breaks when:
+
+- the movement stops for two seconds
+- what you asked for with `focus` goes out of the picture
+- something you asked to `avoid` comes into it
+- it reaches the longest time allowed, usually 15 seconds
+
+Change the limit with `longest moment` in `clip.txt`, or `--longest` when you scan. `longest moment: off` or `--longest 0` keeps every moment the same length. On the page, a picture says how long its action is, as in `1:35 · lasts 12 s`. Moments you pick that weren't starred start at 4 seconds.
+
+It goes by how much the picture changes, so it works best with a camera that is on something moving, such as a car. If the camera is still and the action is small, moments stay short.
+
 ## Choosing on the page
 
 ![The choices on the picking page](media/choices.png)
@@ -257,9 +287,24 @@ Stars are your shortlist. The page starts with some on the pictures that look be
 
 Your stars are still there if you close the page and open it again in the same browser. A new scan starts afresh.
 
+### Order
+
+Videos are shown in the order they were filmed, and **Add all starred to the clip** keeps that order. Moments you click go in the order you click them. Use the arrows to move one, or press **Put in the order filmed** to sort them all. Photos are still [mixed in](#photos), unless you choose to place them yourself.
+
+The time comes from the file. If it has none, as with WhatsApp, the date and time in its name are used. Files with neither come last. If you use several cameras, check their clocks agree.
+
+### Start and length
+
+Each moment in your clip has two boxes:
+
+- **Start at** is when it starts in the video, such as `1:35` or `95.5`. Use a later time to cut off a bit you don't want.
+- The number beside its name is how many seconds it lasts.
+
+If a later start leaves too little video, the moment is made shorter.
+
 ## Looking again is quicker
 
-The first look at a folder takes the longest. What it finds is remembered, so looking again with other settings, a new title or a few more videos only has to deal with what is new. A new `focus` means checking the pictures again, but not taking them again.
+The first look at a folder takes the longest. What it finds is remembered, so looking again with other settings, a new title or a few more videos only has to deal with what is new. The first `focus` or `avoid` means looking at every picture, which can take minutes. After that, trying other words takes seconds, unless they are a different kind: everyday things and other words are looked for separately.
 
 This is kept on your computer in `remembered`, inside the `clip_creator` folder. It holds small pictures from your videos and photos, and goes no higher than about 2 GB: what you used longest ago is dropped first. You can delete it at any time to free the space or remove the pictures, and the next look will just take longer.
 
@@ -355,12 +400,29 @@ On the picking page, the **Music** list has:
 
 Press play to listen to the one you've chosen. This doesn't work for **Another file…**. For your own music you can also say where in the song to start.
 
+### Several songs
+
+A long clip can outlast a song. To play more, choose them one at a time under **Then play, for a long clip**, or choose **Add all your music**. Use the arrows to change the order.
+
+- Each song plays to its end and fades into the next.
+- If the clip outlasts them all, they start again from the first.
+- If the clip ends first, the rest aren't used.
+- `music start` is for the first song.
+
+In a plan or `clip.txt`, put `|` between them, or give a folder to play everything in it in order of name:
+
+    music: /path/to/first.mp3 | /path/to/second.mp3 | driving
+    music: /path/to/My music
+
+### Music in a plan
+
 You can set the same things in the plan:
 
 | You want | Put in the plan |
 |---|---|
 | A tune the script makes | `music: auto` (upbeat), `music: calm` or `music: driving` |
 | Your own music | `music: /path/to/song.mp3` |
+| Several songs, one after another | `music: one.mp3 \| two.mp3`, or a folder |
 | Your own music, from 45 seconds in | the line above, and `music start: 0:45` |
 | The camera's sound only | `music: none` and `sound: 100` |
 | Music with the camera quietly behind it | `music: auto` and `sound: 30` |
@@ -418,9 +480,9 @@ To show where each moment was taken while it plays, in the top right corner, add
 
 ![A place in the top right corner](media/place.jpg)
 
-It works with or without the intro. Videos and photos that don't say where they were taken show no place, unless you type one.
+It works with or without the intro. Videos and photos that don't say where they were taken show no place, unless you type one. The page tells you if any are missing.
 
-**To type a place,** use the box under each moment on the page. It is for the whole file, so every moment from it gets the same place. To do a folder at once, use **Place for everything in**. The page remembers what you type for the next time you look at that folder.
+**To type a place,** use the box under each moment on the page. It is for the whole file, so every moment from it gets the same place. To do a folder at once, use **Place for everything in**, and choose **the whole folder** or one inside it. The page remembers what you type for the next time you look at that folder.
 
 In a plan or `clip.txt`, put one line for each file or folder:
 
@@ -434,6 +496,7 @@ Use `.` for everything. A file's own place comes before its folder's, and what y
 | iPhone | yes | yes, if Location is allowed for the Camera app |
 | Android phone | yes | yes, if location tags are on in the Camera app |
 | GoPro with GPS | yes | yes, if GPS was on and had found its position |
+| GoPro without GPS, such as HERO4 and older | yes | no, so type it |
 | Other cameras | usually | rarely |
 
 **Details can get lost on the way.** WhatsApp and other messaging apps usually remove them. On an iPhone, the photo picker has an **Options** button where Location can be turned off or on before sending. Sending the original file keeps the most.
@@ -457,7 +520,7 @@ Lines that start with `#` are ignored. If `folder` or `music` isn't a full path,
 
 ## Good clips
 
-- 3 to 5 seconds suits most moments. Give a big moment, such as a rollover, 6 to 10.
+- 3 to 5 seconds suits most moments. Give a big moment, such as a rollover, 6 to 10, or let it [stay with the action](#staying-with-the-action).
 - Start a second or two before the action.
 - Use `--draft` until the cuts are right. It is much faster.
 - While it works, a percentage shows how far it is, with a rough guess of the time left.
@@ -472,15 +535,17 @@ If you report a problem, say which version you have. It is in the app's title ba
 |---|---|
 | `ffmpeg was not found` | Install FFmpeg, then open a new terminal. |
 | `Music not found` | Check the path. On the page, choose your song from the list if you can. |
-| `The focus option needs one more set-up step` | Run `.venv/bin/pip install -r requirements-focus.txt`. |
-| `Nothing that looks like … was found` | Try simpler words, or leave `focus` empty. |
+| `Focus and avoid need one more set-up step` | Run `.venv/bin/pip install -r requirements-focus.txt`. |
+| `Nothing that looks like … was found` | Try simpler words, or leave `focus` empty. If it says some was left out, try narrower words for `avoid`. |
 | `Pillow is missing` | Run the set-up lines in the README, and start the script with the Python in `.venv`. |
 | `runs past the end` | The moment is longer than what is left of the video. Start earlier or make it shorter. |
 | `Video not found`, `Photo not found` | Check `folder`. If it is on a network drive, check the drive is connected. |
 | Scanning is slow | Copy the videos to your computer first, use `--only`, or raise `--every`. Videos with few keyframes take longer. |
 | `… is a HEIC photo, which needs one more part` | Run `.venv/bin/pip install -r requirements.txt` again, or press **Set up** in the app. |
 | Photos aren't used in a watch folder | Check `log.txt` in `clips`. They need `clips: one`, and with `photos: some` they wait for videos. |
-| No date or place is shown | The videos may not have them. Type your own. Check that one of the two place settings is on. |
+| No date or place is shown | The videos may not have them, as with GoPros without GPS. [Type your own](#date-and-place). Check that one of the two place settings is on. |
+| Parts you don't want are still used | Add words to [`avoid`](#avoid) that describe the picture, or change the moment's [start and length](#start-and-length). |
+| Moments are too long | Lower `longest moment`, or set it to `off`. |
 | The page has no **Build the clip** button | It only appears when the app opens the page. Press **Open the page again** in the app, or use **Save plan**. |
 | The page says the app is not answering | Open the app again and press **Open the page again**. |
 | The car is cut off in an upright clip | Choose the side to keep under that moment, or show it all. See [upright clips](#upright-clips). |

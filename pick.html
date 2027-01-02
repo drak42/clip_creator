@@ -17,16 +17,18 @@ input,select{width:100%;padding:7px 8px;background:#12161a;color:#fff;border:1px
 ol{list-style:none;padding:0;margin:0 0 14px}li{display:grid;grid-template-columns:62px 1fr 62px auto auto auto;gap:5px;align-items:center;margin-bottom:6px;font-size:12px}
 li img{width:62px;border-radius:3px}li div{overflow-wrap:anywhere}li input{padding:5px}audio{width:100%;height:36px;margin-bottom:12px}[hidden]{display:none!important}li .fx{grid-column:2/-1;padding:5px}li .cap,li .spot{grid-column:2/-1;padding:5px}li>:last-child{margin-bottom:8px}progress{width:100%;height:10px;accent-color:#ff7020}#looks{width:100%;border-radius:5px;margin:-4px 0 12px;display:block}select.words{margin-bottom:4px;color:#aab4bf}
 button{background:#2b343e;color:#fff;border:1px solid #46525f;border-radius:5px;padding:6px 9px;font:inherit;cursor:pointer}
+.shot.avoid img{opacity:.35}li .when{grid-column:2/-1;display:flex;gap:6px;align-items:center;margin:0}li .when input{width:90px}#more{margin:0 0 10px}#more li{grid-template-columns:1fr auto auto auto}#more li>:last-child{margin-bottom:0}
 .go{background:#ff7020;border-color:#ff7020;color:#1b0d04;font-weight:650;width:100%;padding:10px;margin-bottom:8px}
 @media(max-width:800px){body{display:block;height:auto}aside{border:0}}
 </style></head><body>
 <main><h1>Pick your moments</h1><p>Click a picture to add it to your clip. Click again to take it off.<br>Click its star, or press S, to star or unstar it. <span id="about">It starts with stars on frames that are bright, sharp and moving.</span> Check them yourself, as it can be wrong.</p>
 <div class="bar"><b id="count"></b><label><input type="checkbox" id="only">Show only starred</label><button id="stars">Add all starred to the clip</button><button id="nostars">Unstar all</button><button id="undo" hidden>Put the stars back</button><button id="tophotos" hidden>Go to photos</button></div><p id="none" hidden>Nothing is starred. Untick “Show only starred” to see everything.</p><div id="videos"></div></main>
 <aside><h1>Your clip: <span id="total">0:00</span></h1><p id="hint">Nothing picked yet.</p><ol id="list"></ol>
-<button id="clear">Clear the clip</button><p></p>
+<button id="clear">Clear the clip</button> <button id="inorder">Put in the order filmed</button><p></p>
 <p>Choose some wording or type your own. Leave a box empty for no words.</p><datalist id="captions"></datalist>
-<label>Title<input id="title"></label><label>Smaller line under it<input id="subtitle"></label><label>Date on the intro<select id="pickdate"></select><input id="date" value="none" placeholder="31 December 2026" hidden></label><label>Place on the intro<select id="pickplace"></select><input id="place" value="none" placeholder="Woodhill Forest" hidden></label><label>Place on each moment<select id="placeeach"><option value="off">Not shown</option><option value="on">Top right corner, if the place is known</option></select></label><label>Place for everything in<select id="folders"></select><input id="folderplace" placeholder="Type a place, such as Woodhill Forest"></label><p id="placehint" hidden>Places are turned off. Turn on one of the two Place settings to show them.</p><label>End title<input id="end" value="Thanks for watching"></label>
+<label>Title<input id="title"></label><label>Smaller line under it<input id="subtitle"></label><label>Date on the intro<select id="pickdate"></select><input id="date" value="none" placeholder="31 December 2026" hidden></label><label>Place on the intro<select id="pickplace"></select><input id="place" value="none" placeholder="Woodhill Forest" hidden></label><label>Place on each moment<select id="placeeach"><option value="off">Not shown</option><option value="on">Top right corner, if the place is known</option></select></label><label>Place for everything in<select id="folders"></select><input id="folderplace" placeholder="Type a place, such as Woodhill Forest"></label><p id="placehint" role="status" hidden></p><label>End title<input id="end" value="Thanks for watching"></label>
 <label>Music<select id="pickmusic"></select></label>
+<div id="morebox" hidden><ol id="more"></ol><label>Then play, for a long clip<select id="addmusic"></select></label></div>
 <label id="otherbox" hidden>Path to your music file<input id="music" value="auto" placeholder="/path/to/song.mp3"></label>
 <label id="startbox" hidden>Start the music at<input id="musicstart" value="0:00"></label>
 <audio id="play" controls preload="none"></audio>
@@ -61,9 +63,9 @@ function showStars(){for(const [s,b] of tiles){const t=b.lastChild;t.textContent
  const n=shots.filter(s=>s.star).length;$('count').textContent='★ '+n+' starred';$('stars').disabled=$('nostars').disabled=!n;$('none').hidden=n>0||!$('only').checked}
 function star(s){const at=document.activeElement;s.star=!s.star;before=null;$('undo').hidden=true;remember();showStars();if($('only').checked&&!s.star&&at&&at.closest('.shot')){const next=[...document.querySelectorAll('.shot:not([hidden]) .star')].find(b=>at.compareDocumentPosition(b)&4);if(next)next.focus()}}
 function group(name,list){const g=el('div',{className:'grid'}),h=el('h2',{textContent:name});for(const [v,s] of list){
-  s.v=v;s.file=v.file;s.photo=v.photo;s.len=v.photo?3:Math.min(4,v.seconds);s.start=v.photo?0:Math.max(0,Math.min(s.t-1,v.seconds-s.len));s.max=v.photo?60:v.seconds;
-  const what=v.photo?v.file:v.file+' at '+clock(s.t),b=el('div',{className:'shot'+(v.photo?' photo':''),title:v.photo?v.file+(v.filmed?'  ·  '+v.filmed:''):'',onkeydown:e=>{if((e.key==='s'||e.key==='S')&&!e.ctrlKey&&!e.metaKey&&!e.altKey)star(s)}},
-   el('button',{className:'pick',type:'button',onclick:()=>toggle(s)},el('img',{src:s.img,loading:'lazy',alt:what})),el('span',{textContent:v.photo?v.file.split('/').pop():clock(s.t)}),el('button',{className:'star',type:'button',ariaLabel:'Star '+what,onclick:()=>star(s)}));
+  s.v=v;s.file=v.file;s.photo=v.photo;s.len=v.photo?3:s.long||Math.min(4,v.seconds);s.start=v.photo?0:s.start??Math.max(0,Math.min(s.t-1,v.seconds-s.len));s.max=v.photo?60:v.seconds;
+  const what=v.photo?v.file:v.file+' at '+clock(s.t),b=el('div',{className:'shot'+(v.photo?' photo':'')+(s.avoid?' avoid':''),title:v.photo?v.file+(v.filmed?'  ·  '+v.filmed:''):'',onkeydown:e=>{if((e.key==='s'||e.key==='S')&&!e.ctrlKey&&!e.metaKey&&!e.altKey)star(s)}},
+   el('button',{className:'pick',type:'button',onclick:()=>toggle(s)},el('img',{src:s.img,loading:'lazy',alt:what})),el('span',{textContent:(v.photo?v.file.split('/').pop():clock(s.t)+(s.long>4?' · lasts '+s.long+' s':''))+(s.avoid?' · avoid':'')}),el('button',{className:'star',type:'button',ariaLabel:'Star '+what,onclick:()=>star(s)}));
   tiles.set(s,b);g.append(b)}groups.push([h,g]);$('videos').append(h,g);return h}
 for(const v of D.videos)if(!v.photo)group(v.file+' ('+clock(v.seconds)+')'+(v.filmed?'  ·  '+v.filmed:''),v.shots.map(s=>[v,s]));
 const stills=D.videos.filter(v=>v.photo);
@@ -80,8 +82,15 @@ $('pickmusic').append(menu('Made by clip_creator',D.tunes));if(D.songs.length)$(
 $('pickmusic').append(el('option',{value:'?',textContent:'Another file…'}),el('option',{value:'none',textContent:'No music'}));
 $('pickmusic').onchange=()=>{const v=$('pickmusic').value,m=all.find(x=>x.path===v),other=v==='?';
  $('music').value=other?'':v;$('otherbox').hidden=!other;$('startbox').hidden=!(other||D.songs.includes(m));if($('startbox').hidden)$('musicstart').value='0:00';
- $('play').pause();$('play').hidden=!m;if(m)$('play').src=m.url;if(other)$('music').focus()};$('pickmusic').onchange();
+ $('morebox').hidden=v==='none';$('play').pause();$('play').hidden=!m;if(m)$('play').src=m.url;if(other)$('music').focus()};
+// More music, for clips longer than one song.
+const more=[],called=p=>(all.find(x=>x.path===p)||{name:p.split(/[\\/]/).pop()}).name;
+$('addmusic').append(el('option',{value:'',textContent:'Add another…'}),...(D.songs.length>1?[el('option',{value:'*',textContent:'Add all your music'}),el('option',{value:'?*',textContent:'Add all your music, in a random order'})]:[]),menu('Made by clip_creator',D.tunes));if(D.songs.length)$('addmusic').append(menu('Your music',D.songs));
+$('addmusic').onchange=()=>{const v=$('addmusic').value;if(v.endsWith('*')){const l=D.songs.map(s=>s.path).filter(p=>p!==$('music').value&&!more.includes(p));if(v==='?*')for(let i=l.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[l[i],l[j]]=[l[j],l[i]]}more.push(...l)}else if(v)more.push(v);$('addmusic').value='';drawMusic()};
+function drawMusic(){const swap=(i,j)=>{if(j>=0&&j<more.length){[more[i],more[j]]=[more[j],more[i]];drawMusic()}};$('more').replaceChildren(...more.map((p,i)=>el('li',{},el('div',{textContent:(i+2)+'. '+called(p)}),el('button',{textContent:'↑',ariaLabel:'Play '+called(p)+' earlier',onclick:()=>swap(i,i-1)}),el('button',{textContent:'↓',ariaLabel:'Play '+called(p)+' later',onclick:()=>swap(i,i+1)}),el('button',{textContent:'×',ariaLabel:'Take off '+called(p),onclick:()=>{more.splice(i,1);drawMusic()}}))))}
+$('pickmusic').onchange();
 if(D.focus)$('about').textContent='It starts with stars on the best matches for “'+D.focus+'”.';
+if(D.avoid)$('about').after(' Dimmed pictures look like “'+D.avoid+'”, so they are not starred. You can still add them.');
 const big=t=>t[0].toUpperCase()+t.slice(1),names={cut:'Straight cut',fade:'Fade into each other',black:'Fade through black',white:'Flash of white',wipe:'Wipe',slide:'Slide',circle:'Opening circle',mix:'A mix'};
 const FX=[['none','No effect'],['zoom','Slow zoom in'],['slow','Slow motion'],['slow zoom','Slow motion and zoom'],['fast','Double speed']];
 $('look').append(...D.looks.map(l=>el('option',{value:l.name,textContent:big(l.name)})));$('look').onchange=()=>{$('looks').src=(D.looks.find(l=>l.name===$('look').value)||{img:''}).img};$('look').onchange();
@@ -94,28 +103,37 @@ for(const [k,v] of (D.settings||{}).where||[])typed[k.replace(/^(\.\/)+(?=.)|\/+
 const above=f=>{const p=f.split('/').slice(0,-1);return [...p.map((_,i)=>p.slice(0,p.length-i).join('/')),'.']},covers=(k,f)=>k===f||above(f).includes(k);
 const spot=v=>above(v.file).map(k=>typed[k]).find(Boolean)||v.place;
 function setPlace(k,v){v=v.trim();if(v)typed[k]=v;else delete typed[k];try{localStorage.setItem(PLACES,JSON.stringify(typed))}catch(e){}hintPlace();draw()}
-const hintPlace=()=>{$('placehint').hidden=!Object.keys(typed).length||$('placeeach').value==='on'||$('pickplace').value==='auto'};
+function hintPlace(){const on=$('placeeach').value==='on'||$('pickplace').value==='auto',used=[...new Set((picked.length?picked:shots).map(s=>s.v))],lost=used.filter(v=>!spot(v)).length;let t='';
+ if(!on&&Object.keys(typed).length)t='Places are turned off. Turn on one of the two Place settings to show them.';
+ if(on&&lost)t=(lost===used.length?'None of these files say':lost+' of '+used.length+' files don’t say')+' where they were taken, so no place will be shown for them. Type one in the box above.';
+ $('placehint').textContent=t;$('placehint').hidden=!t}
 $('folders').append(...[...new Set(D.videos.flatMap(v=>above(v.file)))].sort((a,b)=>a==='.'?-1:b==='.'?1:a.localeCompare(b)).map(k=>el('option',{value:k,textContent:k==='.'?'the whole folder':k})));
 $('folders').onchange=()=>{$('folderplace').value=typed[$('folders').value]||''};$('folders').onchange();
 $('folderplace').onchange=()=>setPlace($('folders').value,$('folderplace').value);
 $('placeeach').addEventListener('change',hintPlace);$('pickplace').addEventListener('change',hintPlace);
 const upright=()=>$('shape').value==='upright';$('shape').onchange=()=>{$('fitbox').hidden=!upright();draw()};
+// '1:35.5' or '95.5' to seconds
+const secs=t=>/^\s*(\d+:){0,2}\d+([.,]\d+)?\s*$/.test(t)?t.replace(',','.').split(':').reduce((a,x)=>a*60+ +x,0):NaN;
 const speed=s=>/slow/.test(s.fx)?.5:/fast/.test(s.fx)?2:1;
 $('captions').append(...D.wording.caption.map(t=>el('option',{value:t})));
-function draw(){for(const [s,b] of tiles){b.classList.toggle('on',picked.includes(s));b.firstChild.setAttribute('aria-pressed',picked.includes(s))}
+function draw(){hintPlace();for(const [s,b] of tiles){b.classList.toggle('on',picked.includes(s));b.firstChild.setAttribute('aria-pressed',picked.includes(s))}
  $('list').replaceChildren(...picked.map((s,i)=>{
   const move=d=>{const j=i+d;if(j<0||j>=picked.length)return;if(picked[i].photo||picked[j].photo)byHand();[picked[i],picked[j]]=[picked[j],picked[i]];draw()};
   const n=el('input',{type:'number',min:.5,step:.5,value:s.len,ariaLabel:'Seconds',onchange:e=>{s.len=Math.max(.5,Math.min(+e.target.value||4,s.max));s.start=Math.min(s.start,s.max-s.len);draw()}});
   return el('li',{},el('img',{src:s.img,alt:''}),el('div',{textContent:where(s)}),n,el('button',{textContent:'↑',ariaLabel:'Move up',onclick:()=>move(-1)}),el('button',{textContent:'↓',ariaLabel:'Move down',onclick:()=>move(1)}),el('button',{textContent:'×',ariaLabel:'Remove',onclick:()=>toggle(s)}),el('select',{className:'fx',ariaLabel:'Effect for '+where(s),onchange:e=>{s.fx=e.target.value;draw()}},...(s.photo?[['','Same as the other photos'],['zoom','Slow zoom in'],['none','Keep it still']]:[['','Same effect as the rest'],...FX,['replay','Then replay it in slow motion']]).map(([v,t])=>el('option',{value:v,textContent:t,selected:v===(s.fx||'')}))),el('input',{className:'cap',value:s.cap||'',placeholder:'Caption, if you want one',ariaLabel:'Caption for '+where(s),oninput:e=>{s.cap=e.target.value}}),el('input',{className:'spot',value:typed[s.file]||'',placeholder:spot(s.v)?'Place: '+spot(s.v):'Place, if you want to type it',ariaLabel:'Place for '+s.file,onchange:e=>setPlace(s.file,e.target.value)}),
+   ...(s.photo?[]:[el('label',{className:'when'},'Start at',el('input',{value:clock(s.start),ariaLabel:'Start of '+where(s),onchange:e=>{const t=secs(e.target.value);if(t>=0){s.start=Math.round(Math.max(0,Math.min(t,s.max-.5*speed(s)))*10)/10;s.len=Math.min(s.len,Math.floor((s.max-s.start)/speed(s)*10+1e-6)/10)}draw()}}),'to '+clock(s.start+s.len*speed(s)))]),
    ...(upright()?[el('select',{className:'fx',ariaLabel:'Which part to keep of '+where(s),onchange:e=>{s.side=e.target.value}},...[['','Fit it like the rest'],['left','Keep the left side'],['middle','Keep the middle'],['right','Keep the right side'],['whole','Show it all, over a blurred copy']].map(([v,t])=>el('option',{value:v,textContent:t,selected:v===(s.side||'')})))]:[]))}));
  for(const c of document.querySelectorAll('.cap'))c.setAttribute('list','captions');
  $('total').textContent=clock(picked.reduce((a,s)=>a+s.len*(s.fx==='replay'?3:1),0));$('hint').textContent=picked.length?picked.length+' moments. The number is how many seconds each one lasts.':'Nothing picked yet.'}
-$('stars').onclick=()=>{for(const s of shots)if(s.star&&!picked.includes(s))picked.push(s);mix();draw()};
+// The order things were filmed. Files that don't say when come last, as they are on the page.
+const began=s=>s.v.began==null?[1,shots.indexOf(s)]:[0,s.v.began+s.start],byTime=(a,b)=>{const x=began(a),y=began(b);return x[0]-y[0]||x[1]-y[1]};
+$('stars').onclick=()=>{picked.push(...shots.filter(s=>s.star&&!picked.includes(s)).sort(byTime));mix();draw()};
+$('inorder').onclick=()=>{picked.sort(byTime);mix();draw()};
 const byHand=()=>{$('photoorder').value='own';$('mix').hidden=true};      // moving something past a photo keeps your order from then on
 $('photoorder').onchange=()=>{$('mix').hidden=$('photoorder').value!=='mixed';mix();draw()};
 $('mix').onclick=()=>{mix();draw()};
 $('clear').onclick=()=>{picked.length=0;draw()};
-function plan(){const o=['folder: '+D.folder];for(const k of ['title','subtitle','date','place','end','music','sound','look','transition','effect','shape','for'])o.push(k+': '+($(k).value.trim()||(k==='music'?'none':'')));if(!$('photobox').hidden)o.push('photo zoom: '+$('photozoom').value);o.push('place on moments: '+$('placeeach').value);if(upright())o.push('upright fit: '+$('fit').value);for(const [k,v] of Object.entries(typed))if(picked.some(s=>covers(k,s.file)))o.push('where: '+k+' | '+v);if(!$('startbox').hidden)o.push('music start: '+$('musicstart').value.trim());o.push('');
+function plan(){const o=['folder: '+D.folder];for(const k of ['title','subtitle','date','place','end','music','sound','look','transition','effect','shape','for'])o.push(k+': '+(k==='music'?[$(k).value.trim()||'none',...($(k).value.trim()==='none'?[]:more)].join(' | '):$(k).value.trim()));if(!$('photobox').hidden)o.push('photo zoom: '+$('photozoom').value);o.push('place on moments: '+$('placeeach').value);if(upright())o.push('upright fit: '+$('fit').value);for(const [k,v] of Object.entries(typed))if(picked.some(s=>covers(k,s.file)))o.push('where: '+k+' | '+v);if(!$('startbox').hidden)o.push('music start: '+$('musicstart').value.trim());o.push('');
  for(const s of picked){const at=Math.max(0,Math.min(s.start,s.max-s.len*speed(s))),l=[(/^#|:/.test(s.file)?'./':'')+s.file,clock(Math.floor(at*10)/10),s.len],c=(s.cap||'').trim(),fx=[s.fx,upright()&&s.side].filter(Boolean).join(' ');if(fx||c)l.push(fx);if(c)l.push(c);o.push(l.join(' | '))};return o.join('\n')+'\n'}
 function ready(){if($('pickmusic').value==='?'&&!$('music').value.trim()){$('hint').textContent='Type the path to your music file, or choose something else.';$('hint').scrollIntoView();return false}
  if(!picked.length){$('hint').textContent='Pick at least one moment first.';$('hint').scrollIntoView();return false}return true}
@@ -139,7 +157,7 @@ if(location.protocol==='http:'){$('web').hidden=false;$('save').classList.remove
 // The watch folder can choose the moments and settings, for you to check here.
 const S=D.settings;if(S){for(const k of ['title','subtitle','end','sound','look','transition','effect','for'])$(k).value=S[k];$('look').onchange();$('photozoom').value=S['photo zoom'];$('placeeach').value=S['place on moments'];$('shape').value=S.shape;$('fit').value=S['upright fit'];$('fitbox').hidden=!upright();
  for(const k of ['date','place']){const own=!['none','auto'].includes(S[k].toLowerCase());$('pick'+k).value=own?'?':S[k].toLowerCase();$('pick'+k).onchange();if(own)$(k).value=S[k]}hintPlace();
- const m=S.music||'none',known=m==='none'||all.some(x=>x.path===m);$('pickmusic').value=known?m:'?';$('pickmusic').onchange();if(!known)$('music').value=m;if(!$('startbox').hidden)$('musicstart').value=S['music start']||'0:00';
+ const [m,...others]=(S.music||'none').split(' | '),known=m==='none'||all.some(x=>x.path===m);$('pickmusic').value=known?m:'?';$('pickmusic').onchange();if(!known)$('music').value=m;more.push(...others);drawMusic();if(!$('startbox').hidden)$('musicstart').value=S['music start']||'0:00';
  $('about').textContent='The moments chosen for you are already in your clip, and starred. Take off any you don’t want and add others, check the words, then press Save plan.';window.scrollTo(0,0)}
 for(const [v,i,start,len] of D.picked||[]){const s=D.videos[v].shots[i];s.start=start;s.len=len;picked.push(s)}
 showStars();draw();

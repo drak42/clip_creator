@@ -6,7 +6,7 @@ Two free models do the looking, on this computer. Pictures are never sent anywhe
 - CLIP by OpenAI (MIT) judges any other words, such as "rc cars", by the picture as a whole.
   https://huggingface.co/Xenova/clip-vit-base-patch32
 """
-import hashlib, json, re, ssl, urllib.request
+import hashlib, json, os, re, ssl, urllib.request
 from pathlib import Path
 
 HOME = Path(__file__).resolve().parent / 'models'
@@ -104,13 +104,16 @@ class Splitter:
 
 class Finder:
     """YOLOX: how sure it is that a thing is somewhere in the picture."""
+    name = 'things'
+
     def __init__(self):
         import cv2, numpy as np
         self.cv2, self.np = cv2, np
         fetch(['yolox.onnx'])
         self.net = cv2.dnn.readNetFromONNX(str(HOME / 'yolox.onnx'))
 
-    def score(self, a, wanted):
+    def look(self, a):
+        """How sure it is of each of the 80 things."""
         h, w = a.shape[:2]
         r = 640 / max(h, w)
         a = self.cv2.resize(a, (round(w * r), round(h * r)))
@@ -118,11 +121,16 @@ class Finder:
         box[:a.shape[0], :a.shape[1]] = a[:, :, ::-1]
         self.net.setInput(box.transpose(2, 0, 1)[None])
         o = self.net.forward().reshape(-1, 5 + len(THINGS))
-        return float((o[:, 4:5] * o[:, [5 + i for i in wanted]]).max())
+        return (o[:, 4:5] * o[:, 5:]).max(0)
+
+    def score(self, seen, wanted):
+        return float(seen[wanted].max())
 
 
 class Judge:
     """CLIP: how well some words describe the picture, or part of it."""
+    name = 'views'
+
     def __init__(self):
         import cv2, numpy as np
         self.cv2, self.np = cv2, np
@@ -147,19 +155,40 @@ class Judge:
         return self.unit(self.see.forward()[0].copy())
 
     def wanted(self, word):
-        return self.unit(sum(self.text(p.format(word)) for p in ('a photo of {}', 'a close-up photo of {}', 'a photo of {} in the distance')))
+        """The word, and what else it might be: everything in OTHER that isn't the same thing, such as "the ground"."""
+        t = self.unit(sum(self.text(p.format(word)) for p in ('a photo of {}', 'a close-up photo of {}', 'a photo of {} in the distance')))
+        return t, self.other[self.other @ self.text(f'a photo of {word}') < .93]
 
-    def score(self, a, wanted):
-        np = self.np
+    def look(self, a):
+        """The picture as CLIP sees it: the whole of it, then parts."""
         h, w = a.shape[:2]
         n = min(h, w)                                   # the whole picture, then a closer look at each part of it
         views = [a] + [a[y:y + n, x:x + n] for y, x in {(0, 0), ((h - n) // 2, (w - n) // 2), (h - n, w - n)}]
-        v = np.array([self.picture(x) for x in views])
-        against = np.exp(100 * v @ self.other.T).sum(1)
-        best = max(float((1 / (1 + against / np.exp(100 * v @ t))).max()) for t in wanted)
+        return self.np.array([self.picture(x) for x in views], 'f4')
+
+    def score(self, v, wanted):
+        np = self.np
+        best = max(float((1 / (1 + np.exp(100 * v @ other.T).sum(1) / np.exp(100 * v @ t))).max()) for t, other in wanted)
         # CLIP is keen to agree: on real footage wrong matches reached 0.55 and right ones started near 0.8.
         # Put its 0.7 at 0.5, so that 0.5 means "probably there" for both models.
         return best / 1.4 if best < 0.7 else 0.5 + (best - 0.7) / 0.6
+
+
+def seen(model, path):
+    """What a model sees in a picture. It is kept next to the picture, as looking is slow and checking other words is quick."""
+    import numpy as np
+    kept = Path(path).with_suffix(f'.{model.name}.npy')
+    try:
+        return np.load(kept)
+    except (OSError, ValueError, EOFError):
+        found, part = model.look(load(path)), kept.with_suffix(f'.{os.getpid()}.part')
+    try:
+        with open(part, 'wb') as f:
+            np.save(f, found)
+        part.replace(kept)
+    except OSError:                                     # nowhere to keep it
+        part.unlink(missing_ok=True)
+    return found
 
 
 def scores(paths, text, keep=lambda i, score: None):
@@ -167,7 +196,7 @@ def scores(paths, text, keep=lambda i, score: None):
     try:
         import cv2, certifi      # noqa: F401
     except ImportError:
-        raise Unavailable('The focus option needs one more set-up step: python -m pip install -r requirements-focus.txt')
+        raise Unavailable('Focus and avoid need one more set-up step: python -m pip install -r requirements-focus.txt')
     known = [everyday(w) for w in words(text)]
     jobs = []
     if any(k is not None for k in known):
@@ -178,7 +207,6 @@ def scores(paths, text, keep=lambda i, score: None):
         jobs.append((m, [m.wanted(w) for w, k in zip(words(text), known) if k is None]))
     out = []
     for i, p in enumerate(paths):
-        picture = load(p)
-        out.append(max(m.score(picture, wanted) for m, wanted in jobs))
+        out.append(max(m.score(seen(m, p), wanted) for m, wanted in jobs))
         keep(i, out[-1])
     return out

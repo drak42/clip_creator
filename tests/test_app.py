@@ -56,10 +56,11 @@ class Window(unittest.TestCase):
         self.a.videos.set(str(self.d / 'my videos'))
         self.a.only.set('3885, 3886')
         self.a.star.set('rc cars, horses')
+        self.a.shun.set('walking behind a person')
         self.a.suggest.set('0')
         self.a.page_folder.set(str(self.d / 'pages'))
-        self.assertEqual(self.ran(self.a.scan), ['scan', str(self.d / 'my videos'), '--only', '3885', '3886', '--focus', 'rc cars, horses',
-                                                 '--every', '6', '--suggest', '0', '--jobs', '4', '--out', str(self.d / 'pages')])
+        self.assertEqual(self.ran(self.a.scan), ['scan', str(self.d / 'my videos'), '--only', '3885', '3886', '--focus', 'rc cars, horses', '--avoid', 'walking behind a person',
+                                                 '--every', '6', '--suggest', '0', '--longest', '15', '--jobs', '4', '--out', str(self.d / 'pages')])
         self.a.stills.set(False)
         self.assertEqual(self.ran(self.a.scan)[-4:-2], ['--photos', 'no'])
         self.a.jobs.set('lots')
@@ -128,7 +129,7 @@ class Window(unittest.TestCase):
     def test_watch(self):
         w = self.d / 'Drop'
         self.a.home.set(str(w))
-        self.a.fill({'focus': 'rc cars', 'length': '30', 'moment': '5', 'clips': 'each', 'title': 'Trail | day: 1', 'music': 'driving', 'date': 'auto', 'place': 'Woodhill Forest', 'place on moments': 'on',
+        self.a.fill({'focus': 'rc cars', 'avoid': 'legs and feet', 'length': '30', 'moment': '5', 'longest moment': '0', 'clips': 'each', 'title': 'Trail | day: 1', 'music': 'driving', 'date': 'auto', 'place': 'Woodhill Forest', 'place on moments': 'on',
                      'look': 'black and white', 'transition': 'mix', 'effect': 'slow zoom', 'photos': 'all', 'photo time': '2', 'photo zoom': 'off', 'shape': 'upright', 'upright fit': 'whole', 'for': 'whatsapp, youtube'})
         self.assertEqual(self.ran(lambda: self.a.watch('--once', '--redo')), ['watch', str(w), '--once', '--redo'])      # a clip each can't be checked
         self.a.set['clips'].set(app.CLIPS['one'])
@@ -146,7 +147,7 @@ class Window(unittest.TestCase):
         self.a.set['clips'].set(app.CLIPS['each'])
         self.assertEqual(self.ran(self.a.watch), ['watch', str(w)])
         got = clip.read_request(w / 'clip.txt')
-        want = {'focus': 'rc cars', 'length': 30, 'moment': 5, 'clips': 'each', 'title': 'Trail | day: 1', 'end': 'Thanks for watching', 'music': 'driving', 'date': 'auto', 'place': 'Woodhill Forest', 'place on moments': 'on',
+        want = {'focus': 'rc cars', 'avoid': 'legs and feet', 'length': 30, 'moment': 5, 'longest moment': 0, 'clips': 'each', 'title': 'Trail | day: 1', 'end': 'Thanks for watching', 'music': 'driving', 'date': 'auto', 'place': 'Woodhill Forest', 'place on moments': 'on',
                 'look': 'black and white', 'transition': 'mix', 'effect': 'slow zoom', 'photos': 'all', 'photo time': 2, 'photo zoom': 'off', 'shape': 'upright', 'upright fit': 'whole', 'for': 'youtube whatsapp'}
         self.assertEqual({k: got[k] for k in want}, want)
         text = (w / 'clip.txt').read_text(encoding='utf-8')
@@ -163,6 +164,11 @@ class Window(unittest.TestCase):
         self.a.set['moment'].set('5')
         self.a.set['music'].set(app.OWN)
         self.refused(self.a.save, 'music file')
+        self.a.song.set('calm | Driving')                   # several, one after another
+        self.a.save()
+        self.assertEqual(clip.read_request(w / 'clip.txt')['music'], 'calm | driving')
+        self.a.song.set('calm | gone.mp3')
+        self.refused(self.a.save, 'Music not found')
 
     def test_offers_every_choice(self):
         self.assertEqual({*app.START}, {*clip.DEFAULTS, *clip.WATCH} - {'folder'})
