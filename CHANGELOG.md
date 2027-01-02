@@ -6,6 +6,7 @@ Fixes raise the last number, new features the middle one. The first number goes 
 
 - **Play a moment before you choose it:** press ▶ on a picture. **Start here** and **End here** set exactly what goes in the clip. This works when the app opens the page.
 - **Building is much quicker with an NVIDIA graphics card,** most of all with 4K videos. It is used by itself if you have one. Other computers build as before.
+- **Change every moment at once:** with a long clip, press **All together** above the list. The list shrinks to one line for each moment, and one set of controls changes them all.
 - **Steady a shaky picture:** tick it under a moment on the page, or add `steady` to its line in a plan.
 - **Small problems no longer stop a build.** A moment that runs past the end of its video is moved or shortened to fit. Files that are missing or damaged are left out. The app and the page list what changed.
 - **When it can't go on, it says what to do.** Every stop during a build now has a **What to do** line. Before, one moment a twentieth of a second too long could stop a whole clip.

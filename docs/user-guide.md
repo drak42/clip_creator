@@ -314,6 +314,17 @@ Each moment in your clip has two boxes:
 
 If a later start leaves too little video, the moment is made shorter.
 
+### Change them all at once
+
+Once your clip has two or more moments, there is a switch above the list:
+
+- **Each on its own** shows the effect, caption, place and start under every moment.
+- **All together** shrinks the list to one line for each moment, and shows one set of controls for all of them: seconds, effect, steadying and, in an upright clip, which part to keep. Videos and photos have their own seconds.
+
+![Changing every moment at once](media/together.png)
+
+Captions, places and start times are kept, though a start moves earlier if a longer moment wouldn't fit. **Put them back as they were** undoes what you changed, until you press **Each on its own**. You can set most of them together first, then switch back to change a few.
+
 ## Looking again is quicker
 
 The first look at a folder takes the longest. What it finds is remembered, so looking again with other settings, a new title or a few more videos only has to deal with what is new. The first `focus` or `avoid` means looking at every picture, which can take minutes. After that, trying other words takes seconds, unless they are a different kind: everyday things and other words are looked for separately.
