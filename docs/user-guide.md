@@ -141,7 +141,7 @@ These go in a plan or in a watch folder's `clip.txt`, one to a line, such as `lo
 | `music start` | a time, such as `0:45`. For your own music only | the beginning |
 | `sound` | camera sound, 0 to 100 | 0 |
 | `look` | `vivid`, `plain`, `film`, `warm`, `cool`, `vintage`, `black and white` | `vivid` |
-| `transition` | `cut`, `fade`, `black`, `white`, `wipe`, `slide`, `circle`, `mix` | `cut` |
+| `transition` | `cut`, `fade`, `black`, `white`, `wipe`, `slide`, `circle`, `mix`, `zoom`, `blur`, `cover`, `reveal`, `clock`, `dissolve`, `pixels`, `doors`, `diagonal`, `wipe right`, `wipe up`, `wipe down`, `slide right`, `slide up`, `slide down`. See [effects](#effects) | `cut` |
 | `effect` | `none`, `zoom`, `slow`, `fast`, `slow zoom` | `none` |
 | `photo zoom` | `on` to move in slowly on photos, or `off` | `on` |
 | `shape` | `wide`, or `upright` for Shorts and Reels | `wide` |
@@ -392,9 +392,24 @@ Videos that aren't widescreen, such as those from a phone held upright, are show
 | `fade` | one fades into the other |
 | `black`, `white` | a dip to black, or a flash of white |
 | `wipe`, `slide`, `circle` | the new moment wipes across, pushes in, or opens from the middle |
+| `wipe right`, `wipe up`, `wipe down` | the same wipe, the other ways |
+| `slide right`, `slide up`, `slide down` | the same slide, the other ways |
+| `diagonal` | wipes across from a corner |
+| `cover`, `reveal` | the new one slides over the top, or the old one slides off it |
+| `zoom`, `blur` | zooms into the next one, or smears sideways like a fast turn |
+| `clock`, `doors` | sweeps round like a clock hand, or opens from the middle to each side |
+| `dissolve`, `pixels` | breaks up into specks, or into blocks |
 | `mix` | fade, slide, circle and wipe in turn |
 
 They last up to half a second and don't change the length of the clip.
+
+![What the transitions look like half way](media/transitions.jpg)
+
+**Between moments** sets the one used everywhere. To use another after one moment, choose it in the last box under that moment on the page. In a plan, put a `then:` line between the two:
+
+    GOPR0012.MP4 | 2:15 | 5
+    then: zoom
+    GOPR0012.MP4 | 3:40 | 5
 
 **Effects on moments** can be set for one moment, or for every moment with `effect`:
 
@@ -409,6 +424,40 @@ They last up to half a second and don't change the length of the clip.
 A moment's own effect is used instead of the one for every moment. Use `none` to leave a moment alone. A 4 second moment with a replay takes 12 seconds.
 
 Transitions, zooms and vintage take longer to build. Use `--draft` to try them out.
+
+### Picture in picture
+
+Show a second video in a corner of a moment. It is best with two cameras filming the same thing.
+
+![Fade, grow and change places](media/pip-ways.jpg)
+
+On the page, press **+ Picture in picture** under a moment and choose the second video. Then set:
+
+- **which corner,** and how big: small, medium or large
+- **what it does:**
+
+| | What you see |
+|---|---|
+| `fade` (top row) | it fades in, and fades out at the end of the moment |
+| `grow` (middle row) | half way through, it grows to fill the screen |
+| `swap` (bottom row) | the same, then the first video comes back in the corner |
+
+- **where it starts.** If both files say when they were filmed, they are lined up for you, and videos filmed at the same time are at the top of the list. Camera clocks often differ, so check it. Press **▶**, find the point that matches the start of the main one, and press **Start here**. Then use **−** and **+** to nudge it a tenth of a second at a time, and check with **Quick draft**.
+
+![The choices for picture in picture](media/pip.png)
+
+If you move the start of the moment, the second video moves with it. In a plan, put an `inset:` line under the moment: the second video, where it starts, then the corner, size and what it does:
+
+    GOPR0012.MP4 | 2:15 | 5
+    inset: bank camera.mp4 | 0:48.2 | top right small grow
+
+Left out, those are `bottom right`, `medium` and `fade`.
+
+- Only the main video's sound is used.
+- Titles go at the bottom left, captions at the top left and places at the top right, so the bottom right is usually clear.
+- A moment's effect, such as slow motion, is used on both. Steadying is only for the main one.
+- It doesn't work with photos.
+- If the second video ends too soon, it fades out early or is left off, and you are told.
 
 ### Steady a shaky picture
 
@@ -551,6 +600,8 @@ Use `.` for everything. A file's own place comes before its folder's, and what y
 - **Effect** is optional: `slow`, `fast`, `zoom`, `replay` or `none`. You can also give a speed from 0.25 to 8, such as `1.5`, and join them: `1.5 zoom`. Add `steady` to [steady a shaky picture](#steady-a-shaky-picture). In an [upright clip](#upright-clips), add `left`, `middle`, `right` or `whole`. A 4 second moment at `fast` uses 8 seconds of the video.
 - **Caption** is optional: words shown at the top left while that moment plays. Leave the effect empty if you only want a caption: `video.mp4 | 1:35 | 4 | | Nice line`.
 
+Under a moment, a `then:` line sets the [transition](#effects) after it, and an `inset:` line adds a [picture in picture](#picture-in-picture).
+
 Lines that start with `#` are ignored. If `folder` or `music` isn't a full path, it is taken from where the plan is.
 
 ## Good clips
@@ -591,5 +642,6 @@ Small problems don't stop a clip from being built. Lines that start with `Fixed:
 | The page has no **Build the clip** button | It only appears when the app opens the page. Press **Open the page again** in the app, or use **Save plan**. |
 | The page says the app is not answering | Open the app again and press **Open the page again**. |
 | The car is cut off in an upright clip | Choose the side to keep under that moment, or show it all. See [upright clips](#upright-clips). |
+| You can't open a clip, or Windows says you need permission | Clips made before 1.6.0 could be missing it. Right-click the clip, choose **Properties**, **Security**, **Advanced**, then **Enable inheritance**. |
 | Building is slow | A full-quality clip can take several minutes, and a long one much more. The percentage shows how far it is. Check it with `--draft` first. An NVIDIA graphics card makes it much quicker, and is used by itself. |
 | The picture breaks up or looks wrong after building with a graphics card | Update the card's driver, or build with [`--processor`](#make-build-a-clip). |

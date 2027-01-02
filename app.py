@@ -36,7 +36,7 @@ class App:
     def __init__(self, root):
         self.root, self.job, self.steps, self.lines, self.loaded = root, None, [], queue.Queue(), None
         self.over = self.stopping = self.from_page = False
-        self.pages, self.jobs_done, self.why, self.fixed, self.made, self.saved = serve.Pages(), 0, '', [], None, None
+        self.pages, self.jobs_done, self.why, self.fixed, self.using, self.made, self.saved = serve.Pages(), 0, '', [], '', None, None
         last = menu.recall()
         root.title(f'clip_creator {clip.VERSION}')
         root.minsize(720, 640)
@@ -252,7 +252,7 @@ class App:
         self.steps = [('Setting up', s) for s in steps]
         if args:
             self.steps.append((name, [menu.PYTHON, menu.HERE / 'clip.py', *args]))
-        self.done, self.stopping, self.why, self.fixed = done, False, '', []
+        self.done, self.stopping, self.why, self.fixed, self.using = done, False, '', [], ''
         for b in self.buttons:
             b.configure(state='disabled')
         self.stop_button.configure(state='normal')
@@ -311,6 +311,8 @@ class App:
                     else:
                         self.finish(got == 0)
                     continue
+                if got.startswith('Using: '):
+                    self.using = got[7:].strip()
                 if got.startswith('Fixed: '):
                     self.fixed.append(got[7:].strip())
                 if got.startswith('Problem: ') or self.why:
@@ -318,7 +320,7 @@ class App:
                 far = re.match(r'\s+(\d[\d,]*/\d[\d,]* .*?, )?(\d+)%(.*)', got)
                 if far and not self.stopping:
                     self.bar['value'] = int(far[2])
-                    self.status.set(f'{self.doing}: {far[1] or ""}{far[2]}%{far[3].rstrip()}')
+                    self.status.set(f'{self.doing}: {far[1] or ""}{far[2]}%{far[3].rstrip()}' + (f'   (using the {self.using.split(" (")[0]})' if self.using else ''))
                 self.say(got.rstrip('\r\n') + ('' if got.endswith('\r') else '\n'), self.over)
                 self.over = got.endswith('\r')      # the next line replaces this one, as in a terminal
         except queue.Empty:

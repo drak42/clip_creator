@@ -12,7 +12,23 @@ HERE = Path(__file__).resolve().parent
 MEMORY = HERE / 'work' / 'menu.json'            # remembers your last answers; Git ignores this folder
 PYTHON = HERE / '.venv' / ('Scripts/python.exe' if os.name == 'nt' else 'bin/python')
 CHANGES = {'cut': 'straight cut', 'fade': 'fade into each other', 'black': 'fade through black', 'white': 'flash of white',
-           'wipe': 'wipe', 'slide': 'slide', 'circle': 'opening circle', 'mix': 'a mix'}
+           'wipe': 'wipe', 'slide': 'slide', 'circle': 'opening circle',
+           'zoom': 'zoom in',
+           'blur': 'quick blur',
+           'cover': 'slide over the top',
+           'reveal': 'slide off to reveal',
+           'clock': 'sweep round like a clock',
+           'dissolve': 'dissolve into specks',
+           'pixels': 'break into blocks',
+           'doors': 'open like doors',
+           'wipe right': 'wipe to the right',
+           'wipe up': 'wipe up',
+           'wipe down': 'wipe down',
+           'slide right': 'slide to the right',
+           'slide up': 'slide up',
+           'slide down': 'slide down',
+           'diagonal': 'wipe from the corner',
+           'mix': 'a mix'}
 EFFECTS = {'none': 'no effect', 'zoom': 'slow zoom in', 'slow': 'slow motion', 'slow zoom': 'slow motion and zoom', 'fast': 'double speed'}
 DETAILS = {'none': 'No', 'auto': 'Yes, found automatically'}
 PHOTOS = {'some': 'Put a few between the video moments', 'all': 'Use as many as fit', 'none': 'No photos'}

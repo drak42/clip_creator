@@ -51,7 +51,9 @@ This takes a picture every 6 seconds and builds a page, `work/pick.html`. Add `-
 
 **2. Pick the moments**
 
-Open the page and click the pictures you like. Set the order, how long each one lasts, the wording, music and effects, then press **Save plan**. You can also type where each video was taken, choose a wide or upright clip, and steady a shaky picture. You can listen to the music before you choose it.
+Open the page and click the pictures you like. Set the order, how long each one lasts, the wording, music and effects, then press **Save plan**. You can also type where each video was taken, choose a wide or upright clip, steady a shaky picture, and show a second camera as a [picture in picture](docs/user-guide.md#picture-in-picture). Any moment can have [its own transition](docs/user-guide.md#effects) to the next one. You can listen to the music before you choose it.
+
+![A second camera fading in, growing to fill the screen, and changing places](docs/media/pip-ways.jpg)
 
 If the app opened the page, press ▶ on a picture to play that moment, and set exactly where it starts and ends:
 
@@ -117,7 +119,7 @@ Each moment is: video, start time, seconds in the finished clip, then an effect 
 | `look` | `vivid`, `plain`, `film`, `warm`, `cool`, `vintage` or `black and white` |
 | `date`, `place` | `auto` shows when and where the videos were filmed at the start, if they say. Or type your own |
 | `place on moments` | `on` shows the nearest town in the top right corner of each moment, if the video or photo says, or you typed it |
-| `transition` | how one moment changes to the next: `cut`, `fade`, `black`, `white`, `wipe`, `slide`, `circle` or `mix` |
+| `transition` | how one moment changes to the next: `cut`, `fade`, `black`, `white`, `wipe`, `slide`, `circle` or `mix`, and [15 more](docs/user-guide.md#effects) |
 | `effect` | for every moment without its own: `none`, `zoom`, `slow`, `fast` or `slow zoom` |
 | `where` | types a place for a file or folder, such as `where: Sunday crawl \| Woodhill Forest` |
 | `shape` | `wide`, or `upright` for YouTube Shorts and Instagram Reels |

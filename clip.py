@@ -9,6 +9,7 @@ Your originals are only ever read, never changed.
 """
 import argparse, array, json, math, os, random, re, shutil, subprocess, sys, tempfile, time, unicodedata, wave
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
@@ -18,7 +19,7 @@ import focus
 import photos
 import remember
 
-VERSION = '1.5.0'          # CHANGELOG.md says what changed
+VERSION = '1.6.0'          # CHANGELOG.md says what changed
 COFFEE = 'https://buymeacoffee.com/drak42'               # the page has it too
 
 VIDEO = {'.mp4', '.mov', '.m4v', '.mkv', '.avi', '.mts', '.webm'}
@@ -38,11 +39,16 @@ LOOKS = {       # name: FFmpeg filters
     'vintage': 'curves=preset=vintage,eq=saturation=.8,vignette=PI/4.5,noise=alls=7:allf=t',
     'black and white': 'hue=s=0,eq=contrast=1.15',
 }
-CHANGES = {'cut': '', 'fade': 'fade', 'black': 'fadeblack', 'white': 'fadewhite', 'wipe': 'wipeleft', 'slide': 'slideleft', 'circle': 'circleopen'}
+CHANGES = {'cut': '', 'fade': 'fade', 'black': 'fadeblack', 'white': 'fadewhite', 'wipe': 'wipeleft', 'slide': 'slideleft', 'circle': 'circleopen',
+           'zoom': 'zoomin', 'blur': 'hblur', 'cover': 'coverleft', 'reveal': 'revealleft', 'clock': 'radial', 'dissolve': 'dissolve', 'pixels': 'pixelize', 'doors': 'vertopen',
+           'wipe right': 'wiperight', 'wipe up': 'wipeup', 'wipe down': 'wipedown', 'slide right': 'slideright', 'slide up': 'slideup', 'slide down': 'slidedown', 'diagonal': 'diagtl'}
 MIX = ['fade', 'slide', 'circle', 'wipe']                 # what "mix" goes through in turn
 AVOID = 0.4                                               # how sure to be before leaving something out. On real footage, matches above this were right
 EFFECTS = {'none', 'zoom', 'slow', 'fast', 'slow zoom'}   # for every moment that has none of its own
 DEFAULTS = {'folder': '.', 'title': '', 'subtitle': '', 'date': 'none', 'place': 'none', 'place on moments': 'off', 'end': '', 'music': 'auto', 'music start': '0', 'sound': '0', 'look': 'vivid', 'transition': 'cut', 'effect': 'none', 'photo zoom': 'on', 'shape': 'wide', 'upright fit': 'fill', 'for': 'youtube'}
+CORNERS = ('top left', 'top right', 'bottom left', 'bottom right')      # where a picture in picture goes
+SIZES = {'small': .25, 'medium': .33, 'large': .45}        # how much of the width it takes up
+WAYS = {'fade': 'fades in and out', 'grow': 'grows to fill the screen', 'swap': 'changes places with the main picture'}
 SIDES = {'left', 'middle', 'right', 'whole'}               # which part of a moment an upright clip keeps
 
 
@@ -88,6 +94,27 @@ def run(cmd, cwd=None):
     if r.returncode:
         raise Problem(f'{Path(str(cmd[0])).stem} could not finish.', way_out(r.stderr), r.stderr.strip()[-1500:])
     return r.stdout
+
+
+def hand_over(part, final):
+    """Move a finished file to its folder, and give it that folder's permissions. On Windows it would keep those of the private
+    temporary folder it was made in, so the person who made it might not be allowed to open it."""
+    shutil.move(part, final)
+    if os.name == 'nt' and subprocess.run(['icacls', str(final), '/reset', '/q'], stdin=subprocess.DEVNULL, capture_output=True).returncode:
+        again = final.with_name(final.name + '.part')       # a new file gets them by itself
+        shutil.copyfile(final, again)
+        again.replace(final)
+
+
+@contextmanager
+def room(folder):
+    """A temporary folder inside this one, with the same permissions."""
+    d = Path(folder) / f'new-{os.getpid()}-{random.randrange(10**9)}'
+    d.mkdir()
+    try:
+        yield d
+    finally:
+        shutil.rmtree(d, True)
 
 
 def run_telling(cmd, tell, cwd=None):
@@ -201,6 +228,20 @@ def graphics():
         return True
     except Problem:
         return False
+
+
+@lru_cache(1)
+def card_name():
+    try:
+        return run(['nvidia-smi', '--query-gpu=name', '--format=csv,noheader']).splitlines()[0].strip()
+    except (Problem, OSError, IndexError):
+        return 'NVIDIA'
+
+
+@lru_cache(1)
+def changes():
+    """The transitions this FFmpeg has. Older ones lack a few."""
+    return set(re.findall(r'^\s+(\w+)\s+-?\d+\s', run([tool('ffmpeg'), '-hide_banner', '-h', 'filter=xfade']), re.M))
 
 
 @lru_cache(1)
@@ -451,7 +492,7 @@ def close_up(f, start, end):
     there = {n: k.dir / f's{n:06d}.jpg' for n in range(start, end)}
     need = [n for n, p in there.items() if not p.is_file()]
     if need:
-        with tempfile.TemporaryDirectory(dir=k.dir) as t:
+        with room(k.dir) as t:
             for extra in ([['-skip_frame', 'nokey'], []] if k.get('quick', lambda: close_keyframes(f)) else [[]]):
                 try:
                     run([tool('ffmpeg'), '-v', 'error', '-y', *extra, '-ss', need[0], '-t', need[-1] - need[0] + 1, '-i', f,
@@ -802,6 +843,42 @@ def effects(text):
     return out
 
 
+def inset_line(text, at):
+    """'second.mp4 | 1:20 | top left small grow' to {'file', 'start', 'corner', 'size', 'way'}"""
+    p = [x.strip() for x in text.split('|')]
+    try:
+        words = ' '.join(p[2].lower().split()) if len(p) > 2 else ''
+        corner = next((c for c in CORNERS if c in words), 'bottom right')
+        rest = words.replace(corner, '').split()
+        size, way = [w for w in rest if w in SIZES], [w for w in rest if w in WAYS]
+        if not p[0] or len(p) > 3 or len(size) > 1 or len(way) > 1 or len(size) + len(way) != len(rest):
+            raise ValueError
+        return {'file': p[0], 'start': seconds(p[1]), 'corner': corner, 'size': (size or ['medium'])[0], 'way': (way or ['fade'])[0]}
+    except (ValueError, IndexError):
+        raise Problem(f'{at} is not right: inset: {text.strip()}', 'It should look like:  inset: second.mp4 | 1:20 | bottom right medium fade')
+
+
+def fit_inset(c, info, notes):
+    """Check there is enough of the second video for this moment's picture in picture, and say how long it can show."""
+    p, text = c.get('inset'), ''
+    if not p:
+        return c
+    i, long = info[p['path']], c['length']
+    have = (i['seconds'] - p['start']) / c['speed']
+    if info[c['path']].get('photo') or i.get('photo'):
+        p, text = None, 'Picture in picture only works with two videos, so it was left off.'
+    elif have < min(1, long / 2):
+        p, text = None, f'{p["file"]} has ended by {clock(p["start"])}, so its picture in picture was left off {c["file"]} at {clock(c["start"])}. Choose an earlier start for it.'
+    else:
+        if have < long - .1 and p['way'] != 'fade':
+            text = f'{p["file"]} ends too soon to fill the screen, so it fades out instead, on {c["file"]} at {clock(c["start"])}.'
+            p = {**p, 'way': 'fade'}
+        p = {**p, 'shown': min(long, have)}
+    if text and text not in notes:
+        notes.append(text)
+    return {**c, 'inset': p}
+
+
 def finish(clips, everywhere, info, photo_zoom=True, notes=None):
     """Apply the effect meant for every moment, fit each one in its video, and add the replays. What was changed is added to notes."""
     out, notes = [], [] if notes is None else notes
@@ -832,9 +909,10 @@ def finish(clips, everywhere, info, photo_zoom=True, notes=None):
             notes.append(f'{c["file"]} is only {clock(have)} long, so its moment lasts {fits:g} seconds instead of {c["length"]:g}.')
             c = {**c, 'start': 0, 'length': fits}
         out.append(c)
-        if c['replay']:
+        if c['replay']:                                     # its own transition comes after the replay
+            out[-1] = {**c, 'then': ''}
             out.append({**c, 'length': c['length'] * c['speed'] * 2, 'speed': 0.5, 'caption': 'Replay'})
-    return out
+    return [fit_inset(c, info, notes) for c in out]
 
 
 def read_plan(path, notes=None):
@@ -850,6 +928,17 @@ def read_plan(path, notes=None):
         k, colon, v = line.partition(':')
         if colon and k.strip().lower() == 'where':
             where.append(where_line(v, f'Line {n} of the plan'))
+            continue
+        if colon and k.strip().lower() in ('then', 'inset'):    # these belong to the moment above them
+            k, v = k.strip().lower(), ' '.join(v.split())
+            if not clips:
+                raise Problem(f'Line {n} of the plan comes before any moment: {line}', 'Put it under the moment it is for.')
+            if k == 'inset':
+                clips[-1]['inset'] = inset_line(v, f'Line {n} of the plan')
+            elif v.lower() in (*CHANGES, 'mix'):
+                clips[-1]['then'] = v.lower()
+            else:
+                raise Problem(f'Line {n} of the plan is not right: {line}', f'Use one of: {", ".join(CHANGES)}')
             continue
         if '|' in line and k.strip().lower() not in s:
             p = [x.strip() for x in line.split('|')]
@@ -878,19 +967,32 @@ def read_plan(path, notes=None):
         raise Problem(f'The folder with your videos was not found: {base}', 'If it is on a network or USB drive, check the drive is connected and opens, then try again. If you moved the videos, look through them again, or change the folder line in the plan.')
     for c in clips:
         c['path'] = base / c['file']
-    there = {p: p.is_file() for p in {c['path'] for c in clips}}
+        if c.get('inset'):
+            c['inset']['path'] = base / c['inset']['file']
+    there = {p: p.is_file() for c in clips for p in used(c)}
     gone = [c for c in clips if not there[c['path']]]
     if gone and (notes is None or len(gone) == len(clips)):
         raise Problem(f'{"Photo" if photos.is_photo(gone[0]["path"]) else "Video"} not found: {gone[0]["path"]}', 'Put it back, or take its moments off the clip. If it was renamed or moved, look through the folder again.')
-    return s, without(clips, {c['path']: 'was not found' for c in gone}, notes) if gone else clips
+    lost = {p: 'was not found' for p, found in there.items() if not found}
+    if lost and notes is None:
+        raise Problem(f'Video not found: {next(iter(lost))}', 'Put it back, or take its picture in picture off.')
+    return s, without(clips, lost, notes) if lost else clips
+
+
+def used(c):
+    """The files a moment needs."""
+    return [c['path'], c['inset']['path']] if c.get('inset') else [c['path']]
 
 
 def without(clips, bad, notes):
     """The moments that don't come from a bad file. bad is {path: what is wrong with it}."""
     for p, why in bad.items():
         lost = [c for c in clips if c['path'] == p]
+        if not lost:                                        # only a picture in picture
+            notes.append(f'{p.name} {why}, so its picture in picture was left off.')
+            continue
         notes.append(f'{lost[0]["file"]} {why}, so {"its moment was" if len(lost) == 1 else f"its {len(lost)} moments were"} left out.')
-    return [c for c in clips if c['path'] not in bad]
+    return [{**c, 'inset': None} if c.get('inset') and c['inset']['path'] in bad else c for c in clips if c['path'] not in bad]
 
 
 # ---------------------------------------------------------------- titles and music
@@ -1058,12 +1160,12 @@ def intro(s, found):
     return note
 
 
-def in_pieces(lengths, most=8, least=4):
+def in_pieces(lengths, most=8, least=4, videos=None):
     """Split a clip into runs of moments, so a long one needs no more memory than a short one. Returns [(first, after last)].
-    Each run lasts long enough to hold the title, or the end title and the fade out."""
+    videos is how many each moment needs open at once, if it isn't one. Each run lasts long enough to hold the title, or the end title and the fade out."""
     out, a = [], 0
     for b in range(1, len(lengths) + 1):
-        if b - a >= most and sum(lengths[a:b]) >= least:
+        if sum(videos[a:b] if videos else [1] * (b - a)) >= most and sum(lengths[a:b]) >= least:
             out.append((a, b))
             a = b
     if a < len(lengths):
@@ -1076,7 +1178,7 @@ def in_pieces(lengths, most=8, least=4):
 def make(a):
     notes = []
     s, clips = read_plan(a.plan, notes)
-    files = {c['path'] for c in clips}
+    files = {p for c in clips for p in used(c)}
     print(f'Checking {len(files)} file{"s" * (len(files) > 1)}...', flush=True)
     info, bad = {}, {}
     for p in files:
@@ -1116,9 +1218,17 @@ def make(a):
     outdir.mkdir(parents=True, exist_ok=True)
     stem = Path(a.plan).stem
     # During a transition the last moment runs on a little, so moments still change on the beat and the length stays the same.
-    over = 0 if s['transition'] == 'cut' or n < 2 else max(1, round(min(0.5, min(c['length'] for c in clips) / 3) * fps)) / fps
+    joins = [c.get('then') or s['transition'] for c in clips[:-1]]
+    joins = [MIX[i % len(MIX)] if j == 'mix' else j for i, j in enumerate(joins)]
+    missing = {j for j in joins if j != 'cut' and CHANGES[j] not in changes()}
+    if missing:
+        print(f'Fixed: This FFmpeg is too old for {", ".join(sorted(missing))} between moments, so slide is used instead. A newer FFmpeg has them all.', flush=True)
+        joins = ['slide' if j in missing else j for j in joins]
+    over = 0 if set(joins) <= {'cut'} else max(1, round(min(0.5, min(c['length'] for c in clips) / 3) * fps)) / fps
 
+    overs = [0 if j == 'cut' else over for j in joins] + [0]
     quick = not getattr(a, 'processor', False) and graphics()        # an NVIDIA graphics card does the slowest parts much faster
+    print(f'Using: graphics card ({card_name()})' if quick else 'Using: processor', flush=True)
 
     cards = []
     each_place = s['place on moments'] == 'on'
@@ -1146,7 +1256,7 @@ def make(a):
     def moment(i, k, tmp):
         """The input for moment i, and the filters that turn input k into its pictures."""
         c = clips[i]
-        long = c['length'] + (over if i < n - 1 else 0)
+        long = c['length'] + overs[i]
         big = 1 if a.draft else 2                           # zooming a larger picture moves more smoothly
         side = (c['side'] or ('whole' if s['upright fit'] == 'whole' else 'middle')) if upright else 'whole'
         if info[c['path']].get('photo'):
@@ -1176,24 +1286,55 @@ def make(a):
             return (f',format=yuv420p,vidstabtransform=input={name}:smoothing={max(5, round(info[c["path"]]["fps"] / 2))}'
                     f':maxshift={min(W, H) // 7}:maxangle=0.15:optzoom=1:interpol=bicubic')
 
-        def laid_out():
-            colours = sdr() if info[c['path']]['hdr'] else ''
+        def laid_out(path, k, side, steadied):
+            colours = sdr() if info[path]['hdr'] else ''
             if side != 'whole':                             # fill the screen, and lose what doesn't fit
                 across = {'left': '0', 'middle': '(iw-ow)/2', 'right': 'iw-ow'}[side]
                 size = f'scale={W}:{H}:force_original_aspect_ratio=increase:force_divisible_by=2'
                 return f'{size}{colours}{steadied(size)},crop={W}:{H}:{across}:(ih-oh)/2'
-            same = .98 < info[c['path']]['ratio'] / (W / H) < 1.02
+            same = .98 < info[path]['ratio'] / (W / H) < 1.02
             size = f'scale={W}:{H}:force_original_aspect_ratio=decrease' + (':force_divisible_by=2' if c.get('steady') else '')
             return (f'{size}{colours}{steadied(size)},'
                     + (f'pad={W}:{H}:(ow-iw)/2:(oh-ih)/2' if same else backdrop(k, W, H)))
-        return (source, f'[{k}:v:0]setpts=(PTS-STARTPTS)/{c["speed"]},{laid_out()},setsar=1,fps={fps}{zoom},{LOOKS[s["look"]]},format=yuv420p,'
-                f'tpad=stop_mode=clone:stop_duration=2,trim=end_frame={round(long * fps)}')
+        last = round(long * fps)
+        main = f'[{k}:v:0]setpts=(PTS-STARTPTS)/{c["speed"]},{laid_out(c["path"], k, side, steadied)},setsar=1,fps={fps}{zoom}'
+        p = c.get('inset')
+        if not p:
+            return source, f'{main},{LOOKS[s["look"]]},format=yuv420p,tpad=stop_mode=clone:stop_duration=2,trim=end_frame={last}'
+        # Picture in picture. The second video is made full size, then shrunk, so it can grow to fill the screen.
+        part, soft = SIZES[p['size']], min(.4, c['length'] / 6)
+        w, h = 2 * round(W * part / 2), 2 * round(H * part / 2)
+        top, left = p['corner'].split()
+        x = round(W * .035) if left == 'left' else W - w - round(W * .035)
+        y = round(H * (.16 if upright else .06)) if top == 'top' else H - h - round(H * (.2 if upright else .06))      # clear of the buttons on a Short
+        line = max(2, round(W / 480 / part))                # a thin white edge, once it is shrunk
+        grows = c['length'] / 2
+        takes = min(.8, c['length'] / 4)
+        far = f'clip((t-{grows:.3f})/{takes:.3f},0,1)'
+        far = f'(pow({far},2)*(3-2*{far}))'                 # starts and stops gently
+        edge = f"drawbox=x=0:y=0:w=iw:h=ih:color=white@.85:t={line}"
+        seen = f'fade=t=in:st={soft / 2:.3f}:d={soft:.3f}:alpha=1'
+        second = (f'[{k + 1}:v:0]setpts=(PTS-STARTPTS)/{c["speed"]},{laid_out(p["path"], k + 1, ("middle" if s["upright fit"] == "fill" else "whole") if upright else "whole", lambda size: "")},'
+                  f'setsar=1,fps={fps},format=yuv420p,')
+        if p['way'] == 'fade':
+            gone = max(soft * 2, p['shown'] - soft * 1.5)
+            second += f'{edge},scale={w}:{h},format=yuva420p,{seen},fade=t=out:st={gone:.3f}:d={soft:.3f}:alpha=1[i{k}]'
+            both = f'[m{k}][i{k}]overlay={x}:{y}:eof_action=pass'
+        else:
+            second += (f"tpad=stop_mode=clone:stop_duration=2,{edge}:enable='lt(t,{grows:.3f})',format=yuva420p,{seen},"
+                       f"scale=w='2*trunc(({w}+{W - w}*{far})/2)':h='2*trunc(({h}+{H - h}*{far})/2)':eval=frame[i{k}]")
+            both = f"[m{k}][i{k}]overlay=x='{x}*(1-{far})':y='{y}*(1-{far})':eof_action=pass"
+            if p['way'] == 'swap':                          # once the second one fills the screen, the first comes back small
+                both = (f'[m{k}]split[m{k}a][m{k}b];[m{k}b]{edge},scale={w}:{h},format=yuva420p,fade=t=in:st={grows + takes:.3f}:d={soft:.3f}:alpha=1[s{k}i];'
+                        + both.replace(f'[m{k}]', f'[m{k}a]') + f'[g{k}];[g{k}][s{k}i]overlay={x}:{y}:eof_action=pass')
+        return ([*source, '-threads', '2', *(['-hwaccel', 'cuda'] if quick else []), '-ss', f'{p["start"]:.3f}', '-t', f'{long * c["speed"]:.3f}', '-i', p['path']],
+                f'{main},format=yuv420p,tpad=stop_mode=clone:stop_duration=2[m{k}];{second};{both},{LOOKS[s["look"]]},format=yuv420p,trim=end_frame={last}')
 
     def piece(number, first, end, tmp, tell):
         """Build moments first to end - 1. After the first piece, it opens with the last of the moment before, for the transition."""
-        early = 1 if over and first else 0
-        args, g = [], []
-        for k, i in enumerate(range(first - early, end)):
+        early = 1 if first and overs[first - 1] else 0
+        args, g, k = [], [], 0
+        for i in range(first - early, end):
             c = clips[i]
             source, filters = moment(i, k, tmp)
             args += source
@@ -1205,18 +1346,22 @@ def make(a):
                              f'atrim=duration={c["length"]:.6f},afade=t=in:d=0.05,afade=t=out:st={max(0, c["length"] - .05):.3f}:d=0.05[a{i}]')
                 else:                                       # sped up or slowed down sound is not worth hearing
                     g.append(f'anullsrc=r=44100:cl=stereo,atrim=duration={c["length"]:.6f}[a{i}]')
+            k += sum(x == '-i' for x in source)             # a picture in picture needs two
         if s['sound']:
             g.append(''.join(f'[a{i}]' for i in range(first, end)) + f'concat=n={end - first}:v=0:a=1[cam]')
-        if over:
+        if any(overs[first - early:end - 1]):
             last = f'v{first - early}'
             for i in range(first - early + 1, end):
-                kind = MIX[(i - 1) % len(MIX)] if s['transition'] == 'mix' else s['transition']
-                g.append(f'[{last}][v{i}]xfade=transition={CHANGES[kind]}:duration={over:.6f}:offset={(starts[i] - starts[first]) / fps:.6f}[x{i}]')
+                if not overs[i - 1]:
+                    g.append(f'[{last}][v{i}]concat=n=2:v=1:a=0,fps={fps},settb=AVTB[x{i}]')
+                    last = f'x{i}'
+                    continue
+                g.append(f'[{last}][v{i}]xfade=transition={CHANGES[joins[i - 1]]}:duration={over:.6f}:offset={(starts[i] - starts[first]) / fps:.6f}[x{i}]')
                 last = f'x{i}'
         else:
             g.append(''.join(f'[v{i}]' for i in range(first, end)) + f'concat=n={end - first}:v=1:a=0[cut]')
             last = 'cut'
-        k, reach = end - first + early, {}
+        reach = {}
         for j, (top, small, style, at, long) in enumerate(cards):
             if not starts[first] <= at * fps + .01 < starts[end]:
                 continue
@@ -1269,7 +1414,7 @@ def make(a):
 
     with tempfile.TemporaryDirectory(prefix='clip_creator_') as tmp:
         tmp = Path(tmp)
-        runs = in_pieces([c['length'] for c in clips])
+        runs = in_pieces([c['length'] for c in clips], videos=[len(used(c)) for c in clips])
         print(f'Building {round(total, 1):g} seconds from {n} moment{"s" * (n > 1)}...', flush=True)
         while True:
             try:
@@ -1290,7 +1435,7 @@ def make(a):
                                 raise Problem(f'{c["file"]} could not be read at {clock(c["start"])}.', 'Take that moment off the clip, or copy the video from the camera again, then build it again.', str(e)) from None
                     raise
                 quick = False
-                print('The graphics card could not do this, so the processor is building it instead.', flush=True)
+                print('The graphics card could not do this, so the processor is building it instead.\nUsing: processor', flush=True)
 
         def joined(name, ending, lengths):
             """All the pieces, one after another."""
@@ -1334,7 +1479,7 @@ def make(a):
             got = probe(part)['seconds']
             if abs(got - total) > 0.5:
                 raise Problem(f'The finished video is {got:.1f} seconds, not {total:.1f}, so it was not saved.', way_out(''))
-            shutil.move(part, final)
+            hand_over(part, final)
             made.append(final)
             print(f'Saved {final}  ({final.stat().st_size / 1e6:.1f} MB)')
     return made
@@ -1395,7 +1540,8 @@ sound: 0
 # How it looks: vivid, plain, film, warm, cool, vintage, black and white
 look: vivid
 
-# Between moments: cut, fade, black, white, wipe, slide, circle, or mix for some of each
+# Between moments: cut, fade, black, white, wipe, slide, circle, zoom, blur, cover, reveal, clock, dissolve, pixels, doors, diagonal,
+# wipe or slide with right, up or down, such as: slide up. Or mix for fade, slide, circle and wipe in turn
 transition: cut
 
 # On every moment: none, zoom, slow, fast, slow zoom

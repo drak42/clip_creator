@@ -170,6 +170,66 @@ class Clip(unittest.TestCase):
         r, g, b = self.picture(self.d / 'tr' / 'fade-draft.mp4', 2.24).getpixel((480, 270))
         self.assertTrue(40 < r < 215 and 40 < b < 215, (r, g, b))                       # half way between the two
 
+    def draft(self, name, text, **more):
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said):
+            made = clip.make(argparse.Namespace(plan=self.plan('music: none\nlook: plain\n' + text, f'{name}.txt'), out=str(self.d / name), draft=True, **more))[0]
+        return made, said.getvalue()
+
+    def test_a_transition_of_its_own(self):
+        self.colours()
+        red, blue = 'colours.mp4 | 0 | 2\n', 'colours.mp4 | 3.2 | 2\n'
+        v, _ = self.draft('own', red + 'then: fade\n' + blue + 'then: cut\n' + red + blue)      # the last change is the usual one, a cut
+        self.assertAlmostEqual(clip.probe(v)['seconds'], 8, delta=.1)
+        at = lambda t: self.picture(v, t).getpixel((480, 270))
+        half = at(2.24)
+        self.assertTrue(40 < half[0] < 215 and 40 < half[2] < 215, half)
+        for t, want in ((1.8, 0), (3, 2), (3.9, 2), (4.08, 0), (5.9, 0), (6.08, 2), (7, 2)):
+            self.assertGreater(at(t)[want], 180, (t, at(t)))
+            self.assertLess(at(t)[2 - want], 60, (t, at(t)))
+        long = ''.join((red if i % 2 else blue) + ('then: wipe up\n' if i % 3 else '') for i in range(11))     # more than one piece
+        self.assertAlmostEqual(clip.probe(self.draft('pieces', long)[0])['seconds'], 22, delta=.1)
+        s, c = clip.read_plan(self.plan(red.strip() + ' | replay\nthen: fade\n' + blue))
+        self.assertEqual([x.get('then') for x in clip.finish(c, 'none', {c[0]['path']: {'seconds': 6}})], ['', 'fade', None])
+        with mock.patch.object(clip, 'changes', lambda: {'fade', 'slideleft'}):
+            self.assertIn('slide is used instead', self.draft('older', red + 'then: cover\n' + blue)[1])
+        for bad in ('then: fade\n' + red, red + 'then: wobble\n' + blue):
+            self.assertRaisesRegex(clip.Problem, 'What to do', clip.read_plan, self.plan(bad))
+
+    def test_picture_in_picture(self):
+        ff = [clip.tool('ffmpeg'), '-v', 'error', '-y', '-f', 'lavfi', '-i']
+        for name, size, long in (('red', '640x360', 6), ('blue', '640x360', 6), ('tallblue', '360x640', 6), ('short', '640x360', 2)):
+            clip.run([*ff, f'color={"red" if name == "red" else "blue"}:s={size}:r=25:d={long}', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', self.d / f'{name}.mp4'])
+        is_red, is_blue = (lambda p: p[0] > 180 and p[2] < 70), (lambda p: p[2] > 180 and p[0] < 70)
+        spots = {'top left': (150, 90), 'top right': (810, 90), 'bottom left': (150, 440), 'bottom right': (810, 440)}
+        for corner, spot in spots.items():
+            v, _ = self.draft('pip', f'red.mp4 | 0 | 4\ninset: blue.mp4 | 1 | {corner} small\n')
+            now = self.picture(v, 2)
+            for c, xy in spots.items():
+                self.assertTrue((is_blue if c == corner else is_red)(now.getpixel(xy)), (corner, c, now.getpixel(xy)))
+            self.assertTrue(is_red(self.picture(v, .04).getpixel(spot)) and is_red(self.picture(v, 3.92).getpixel(spot)) or max(self.picture(v, .04).getpixel(spot)) < 90)
+        middle, corner = (480, 200), spots['bottom right']
+        v, _ = self.draft('grow', 'red.mp4 | 0 | 4\ninset: blue.mp4 | 0 | grow\nred.mp4 | 0 | 2\n')
+        self.assertTrue(is_red(self.picture(v, 1.5).getpixel(middle)) and is_blue(self.picture(v, 1.5).getpixel(corner)))
+        self.assertTrue(all(is_blue(self.picture(v, 3.5).getpixel(p)) for p in (middle, corner, (3, 3), (956, 536))))
+        self.assertTrue(is_red(self.picture(v, 5).getpixel(corner)))             # only on its own moment
+        v, _ = self.draft('swap', 'red.mp4 | 0 | 4\ninset: blue.mp4 | 0 | swap\n')
+        self.assertTrue(is_blue(self.picture(v, 3.1).getpixel(middle)) and not is_blue(self.picture(v, 3.1).getpixel(corner)))
+        # with everything else at once, over several pieces
+        many = ''.join(f'red.mp4 | 0 | 2 | {fx}\ninset: tallblue.mp4 | 0 | {way}\nthen: {t}\n' for fx, way, t in
+                       (('slow steady', 'swap', 'fade'), ('fast', 'grow top left', 'cut'), ('replay', 'fade large', 'zoom'), ('zoom', 'small', 'mix'), ('', 'swap', 'doors'))) + 'blue.mp4 | 0 | 2\n'
+        for shape in ('wide', 'upright'):
+            v, said = self.draft('many', f'shape: {shape}\nsound: 50\ntitle: Two cameras\n' + many)
+            self.assertAlmostEqual(clip.probe(v)['seconds'], 16, delta=.15)
+            self.assertNotIn('Fixed', said)
+        for line, words in (('short.mp4 | 1 | grow', 'fades out instead'), ('short.mp4 | 1.8 | fade', 'left off'), ('nowhere.mp4 | 0 | fade', 'left off')):
+            v, said = self.draft('odd', f'red.mp4 | 0 | 4\ninset: {line}\n')
+            self.assertIn(words, said, line)
+            self.assertAlmostEqual(clip.probe(v)['seconds'], 4, delta=.1)
+        for bad in ('inset: blue.mp4 | 0 | fade\nred.mp4 | 0 | 2', 'red.mp4 | 0 | 2\ninset: blue.mp4', 'red.mp4 | 0 | 2\ninset: blue.mp4 | 0 | sideways', 'red.mp4 | 0 | 2\ninset: blue.mp4 | 0 | fade grow'):
+            self.assertRaisesRegex(clip.Problem, 'What to do', clip.read_plan, self.plan(bad))
+        self.assertEqual(clip.in_pieces([4] * 6, videos=[2] * 6), [(0, 4), (4, 6)])
+
     def test_looks_and_effects(self):
         for look in clip.LOOKS:
             clip.main(['make', self.plan(f'music: none\nlook: {look.upper()}\nwith sound.mp4 | 2 | 1', 'look.txt'), '--out', str(self.d / 'lk' / look.replace(' ', '')), '--draft'])
@@ -268,6 +328,25 @@ class Clip(unittest.TestCase):
         home = Path(clip.__file__).parent
         for name in ('pick.html', 'README.md', 'docs/app.md'):
             self.assertIn(clip.COFFEE, (home / name).read_text(encoding='utf-8'), name)
+
+    @unittest.skipUnless(os.name == 'nt', 'only Windows keeps permissions with a moved file')
+    def test_permissions(self):
+        import subprocess
+        d = self.d / 'mine'
+        d.mkdir()
+        (d / 'made here.mp4').write_text('x')
+        with tempfile.TemporaryDirectory() as t:
+            (Path(t) / 'a.mp4').write_text('x')
+            clip.hand_over(Path(t) / 'a.mp4', d / 'moved.mp4')
+            (Path(t) / 'b.mp4').write_text('x')
+            real = subprocess.run
+            with mock.patch.object(clip.subprocess, 'run', lambda cmd, **k: mock.Mock(returncode=1) if cmd[0] == 'icacls' else real(cmd, **k)):
+                clip.hand_over(Path(t) / 'b.mp4', d / 'copied.mp4')       # when Windows won't change them
+        who = lambda n: sorted(x.split()[-1] for x in subprocess.run(['icacls', str(d / n)], capture_output=True, text=True).stdout.replace(str(d / n), '').splitlines() if ':(' in x)
+        self.assertTrue(who('made here.mp4'))
+        for n in ('moved.mp4', 'copied.mp4'):
+            self.assertEqual(who(n), who('made here.mp4'), n)
+        self.assertEqual(len(list(d.iterdir())), 3)
 
     def test_guide_covers_everything(self):
         guide = (Path(clip.__file__).parent / 'docs' / 'user-guide.md').read_text(encoding='utf-8')
@@ -1011,7 +1090,7 @@ class Clip(unittest.TestCase):
             (d / f'{change}.txt').write_text(f'title: T\nend: E\nsound: 50\nlook: plain\ntransition: {change}\n' + '\n'.join(rows), encoding='utf-8')
             frames = []
             for most in (99, 2):
-                with mock.patch.object(clip, 'in_pieces', lambda lengths: real(lengths, most, 1)):
+                with mock.patch.object(clip, 'in_pieces', lambda lengths, **more: real(lengths, most, 1)):
                     made = clip.make(argparse.Namespace(plan=str(d / f'{change}.txt'), out=None, draft=True))[0]
                 to = d / f'{change}{most}'
                 to.mkdir()

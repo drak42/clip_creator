@@ -66,7 +66,7 @@ class Menu(unittest.TestCase):
 
     def test_watch(self):
         w = self.d / 'Drop'
-        answers = ['rc cars', 'legs', 30, 99, 5, 0, 1, 2, 2, 2, 'Trail | day: 1', 'sub', '', 2, 3, 'Woodhill', 2, 3, 20, 3, 8, 2, 2, 2, 3]
+        answers = ['rc cars', 'legs', 30, 99, 5, 0, 1, 2, 2, 2, 'Trail | day: 1', 'sub', '', 2, 3, 'Woodhill', 2, 3, 20, 3, len(menu.CHANGES), 2, 2, 2, 3]
         said = self.type(3, w, *answers, 2, 'n', 'n')
         self.assertIn('from 1 to 30', said)
         self.assertEqual(self.ran.pop(), ['watch', str(w), '--once'])

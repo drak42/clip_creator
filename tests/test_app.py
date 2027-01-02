@@ -103,7 +103,7 @@ class Window(unittest.TestCase):
         self.addCleanup(self.a.pages.close)
         self.assertIn('Build the clip first', self.ask('share', site='youtube')['problem'])
         fake = self.d / 'fake.py'                           # stands in for clip.py
-        fake.write_text('import sys, pathlib, time\np = pathlib.Path(sys.argv[2])\nprint("  50%")\nprint("Fixed: a.mp4 was shortened.")\n'
+        fake.write_text('import sys, pathlib, time\np = pathlib.Path(sys.argv[2])\nprint("Using: graphics card (Some Card)")\nprint("  50%")\nprint("Fixed: a.mp4 was shortened.")\n'
                         'if "bad" in p.read_text():\n    end = time.time() + 20\n    while time.time() < end and not p.with_name("go").exists(): time.sleep(.02)\n'
                         '    sys.exit("Problem: That is no good.\\nWhat to do: Try this.\\nDetails: long and technical")\n'
                         'kind = "draft" if "--draft" in sys.argv else "youtube"\n(p.parent / f"{p.stem}-{kind}.mp4").write_text("x")\n')
@@ -120,6 +120,7 @@ class Window(unittest.TestCase):
                 s = self.ask('status')
                 self.assertEqual((s['job'], s['state'], s['files']), (job, 'done', [name]))
                 self.assertEqual(s['fixed'], ['a.mp4 was shortened.'])
+                self.assertEqual(self.a.using, 'graphics card (Some Card)')
                 self.assertIn('1 thing had to change', self.a.status.get())
             self.assertEqual([p.name for p in (self.d / 'Downloads').glob('*.txt')], ['plan.txt'])      # one plan for both
             self.ask('build', plan=plan + '# bad', draft=False)
@@ -212,6 +213,11 @@ class Window(unittest.TestCase):
         self.a.stop()
         self.wait(lambda: self.a.job is None, 10)
         self.assertEqual(self.a.bar['value'], 0)
+        job("import time; print('Using: graphics card (Some Card)'); print('  10%', flush=True); time.sleep(1.5); print('Using: processor'); print('  20%', flush=True); time.sleep(60)")
+        self.wait(lambda: self.a.status.get() == 'Testing: 10%   (using the graphics card)')
+        self.wait(lambda: self.a.status.get() == 'Testing: 20%   (using the processor)')      # if the card can't do it
+        self.a.stop()
+        self.wait(lambda: self.a.job is None, 10)
         job('raise SystemExit("Problem: no")')
         self.wait(lambda: self.a.job is None)
         self.assertIn('did not work', self.a.status.get())

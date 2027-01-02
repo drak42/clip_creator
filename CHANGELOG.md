@@ -2,6 +2,14 @@
 
 Fixes raise the last number, new features the middle one. The first number goes up if older plans or settings stop working.
 
+## 1.6.0 (3 January 2027)
+
+- **Picture in picture:** show a second video in a corner of a moment. It can fade in and out, grow to fill the screen, or change places with the main picture. If both files say when they were filmed, they are lined up for you, and you can nudge them by a tenth of a second.
+- **15 more transitions,** such as zoom, blur, cover, clock and dissolve, and more directions for wipe and slide.
+- **A transition of its own for any moment,** instead of one for the whole clip.
+- **See what is doing the work:** the app and the page say whether the graphics card or the processor is being used.
+- **Fixed on Windows:** a finished clip could be missing permission for your own account, so you couldn't open it. Clips now have the same permissions as the folder they are saved in.
+
 ## 1.5.0 (3 January 2027)
 
 - **Play a moment before you choose it:** press ▶ on a picture. **Start here** and **End here** set exactly what goes in the clip. This works when the app opens the page.

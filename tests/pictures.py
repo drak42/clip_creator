@@ -45,8 +45,8 @@ with tempfile.TemporaryDirectory() as t:
     for b in a.buttons:
         b.configure(state='disabled')
     a.stop_button.configure(state='normal')         # as it is while something is running
-    shot('app-build', 'Building the clip: 42%, about 3 minutes left',
-         'Building the clip\nChecking 6 files...\nBuilding 60 seconds from 15 moments...\n  42%, about 3 minutes left\n', 42)
+    shot('app-build', 'Building the clip: 42%, about 3 minutes left   (using the graphics card)',
+         'Building the clip\nChecking 6 files...\nUsing: graphics card (NVIDIA GeForce RTX 2080 Super)\nBuilding 60 seconds from 15 moments...\n  42%, about 3 minutes left\n', 42)
     a.tabs.select(2)
     a.home.set('~/Movies/ClipDrop')
     a.fill({'focus': 'rc cars', 'avoid': 'walking behind a person', 'length': '40', 'title': 'River crawl', 'subtitle': 'Bush tracks and rocks', 'date': 'auto', 'place': 'auto', 'music': 'driving', 'look': 'film', 'transition': 'mix'})
